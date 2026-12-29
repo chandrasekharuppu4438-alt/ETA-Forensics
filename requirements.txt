@@ -1,0 +1,32 @@
+# ETA-Forensics Python 3.11+ Requirements
+# Install in a virtual environment:
+#   python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+
+# Core Application & Data Processing
+streamlit>=1.38.0,<2.0.0
+pandas>=2.2.2,<3.0.0
+numpy>=1.26.4,<3.0.0
+python-dotenv>=1.0.1,<2.0.0
+
+# Digital Forensic Artifact Parsers
+python-evtx>=0.7.4,<1.0.0
+
+# Machine Learning & Anomaly Detection
+scikit-learn>=1.5.1,<2.0.0
+
+# AI & Retrieval-Augmented Generation (RAG)
+google-genai>=1.0.0,<2.0.0
+langchain>=0.3.0,<1.0.0
+langchain-text-splitters>=0.3.0,<1.0.0
+sentence-transformers>=3.0.1,<4.0.0
+faiss-cpu>=1.8.0,<2.0.0
+PyMuPDF>=1.24.9,<2.0.0
+
+# Visualization
+plotly>=5.23.0,<6.0.0
+
+# Forensic Report Generation
+reportlab>=4.2.2,<5.0.0
+
+# Testing & Quality Assurance
+pytest>=8.3.2,<9.0.0
