@@ -180,7 +180,7 @@ export default function App() {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [theme, setTheme] = useState<'dark' | 'light'>('light');
   const [currentUser, setCurrentUser] = useState<AuthenticatedUser | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [firebaseReady, setFirebaseReady] = useState<boolean>(false);
