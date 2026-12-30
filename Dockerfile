@@ -3,7 +3,6 @@ FROM node:22-bookworm-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    NODE_ENV=production \
     PORT=8080
 
 # Install Python 3 + pip + build essentials for native Python packages
@@ -20,9 +19,9 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip3 install --no-cache-dir --break-system-packages -r requirements.txt
 
-# Install Node.js / React / Express dependencies
+# Install Node.js / React / Express dependencies (include devDependencies for tsx & vite)
 COPY package.json package-lock.json* ./
-RUN npm install --legacy-peer-deps
+RUN npm install --legacy-peer-deps --include=dev
 
 # Copy full application source
 COPY . .
@@ -30,8 +29,13 @@ COPY . .
 # Build React production bundle into dist/
 RUN npm run build
 
-# Ensure runtime storage directories exist
-RUN mkdir -p data/uploads data/reports data/processed data/synthetic
+# Ensure runtime storage directories, initialized SQLite v12 DB, and Phase 13 benchmark data exist
+RUN mkdir -p data/uploads data/reports data/processed data/synthetic \
+    && python3 -m database --init \
+    && python3 -m forensic_engine.experimental_validation \
+    && python3 -m forensic_engine.research_charts
+
+ENV NODE_ENV=production
 
 EXPOSE 8080
 
