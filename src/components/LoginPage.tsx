@@ -9,10 +9,11 @@ import {
 } from '../lib/firebase';
 
 interface LoginPageProps {
+  firebaseReady: boolean;
   onAuthenticated: (user: AuthenticatedUser) => void;
 }
 
-export default function LoginPage({ onAuthenticated }: LoginPageProps) {
+export default function LoginPage({ firebaseReady, onAuthenticated }: LoginPageProps) {
   const [mode, setMode] = useState<'signin' | 'register'>('signin');
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
@@ -78,7 +79,7 @@ export default function LoginPage({ onAuthenticated }: LoginPageProps) {
           </p>
         </div>
 
-        {!isFirebaseConfigured && (
+        {!firebaseReady && !isFirebaseConfigured() && (
           <div
             role="status"
             className="rounded-lg border border-amber-700/70 bg-amber-950/30 p-3 text-xs text-amber-200 space-y-2"

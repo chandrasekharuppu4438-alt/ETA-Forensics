@@ -327,6 +327,17 @@ async function startServer() {
     }
   });
 
+  app.get('/api/auth/firebase-config', (_req, res) => {
+    res.json({
+      apiKey: (process.env.VITE_FIREBASE_API_KEY || '').trim(),
+      authDomain: (process.env.VITE_FIREBASE_AUTH_DOMAIN || '').trim(),
+      projectId: (process.env.VITE_FIREBASE_PROJECT_ID || '').trim(),
+      storageBucket: (process.env.VITE_FIREBASE_STORAGE_BUCKET || '').trim(),
+      messagingSenderId: (process.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '').trim(),
+      appId: (process.env.VITE_FIREBASE_APP_ID || '').trim(),
+    });
+  });
+
   // Phase 2: Investigation Management API
   app.get('/api/investigations/generate-id', async (_req, res) => {
     try {

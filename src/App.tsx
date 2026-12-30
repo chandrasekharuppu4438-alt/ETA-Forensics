@@ -27,7 +27,12 @@ import PageHeader from './components/ui/PageHeader';
 import StatusBadge from './components/ui/StatusBadge';
 import { ErrorState, LoadingState } from './components/ui/StateBlocks';
 import LoginPage from './components/LoginPage';
-import { signOutUser, subscribeToAuthState, type AuthenticatedUser } from './lib/firebase';
+import {
+  ensureFirebaseInitialized,
+  signOutUser,
+  subscribeToAuthState,
+  type AuthenticatedUser,
+} from './lib/firebase';
 
 const ArtifactExtractionView = lazy(() => import('./components/ArtifactExtractionView'));
 const EvidenceUploadView = lazy(() => import('./components/EvidenceUploadView'));
@@ -178,13 +183,23 @@ export default function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [currentUser, setCurrentUser] = useState<AuthenticatedUser | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
+  const [firebaseReady, setFirebaseReady] = useState<boolean>(false);
 
   useEffect(() => {
-    const unsub = subscribeToAuthState((user) => {
-      setCurrentUser(user);
-      setAuthReady(true);
+    let unsub = () => {};
+    let cancelled = false;
+    void ensureFirebaseInitialized().then((ready) => {
+      if (cancelled) return;
+      setFirebaseReady(ready);
+      unsub = subscribeToAuthState((user) => {
+        setCurrentUser(user);
+        setAuthReady(true);
+      });
     });
-    return unsub;
+    return () => {
+      cancelled = true;
+      unsub();
+    };
   }, []);
 
   useEffect(() => {
@@ -245,7 +260,12 @@ export default function App() {
   }
 
   if (!currentUser) {
-    return <LoginPage onAuthenticated={(user) => setCurrentUser(user)} />;
+    return (
+      <LoginPage
+        firebaseReady={firebaseReady}
+        onAuthenticated={(user) => setCurrentUser(user)}
+      />
+    );
   }
 
   return (
