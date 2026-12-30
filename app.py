@@ -1,4 +1,4 @@
-"""ETA-Forensics — Main Streamlit Application Entry Point (Phase 10 Active).
+"""ETA-Forensics — Main Streamlit Application Entry Point (Phase 14 UI/UX Refined).
 
 Run locally after installing requirements.txt:
     streamlit run app.py
@@ -13,7 +13,9 @@ from database.db import get_dashboard_metrics, init_database
 from modules.artifact_extraction import render_artifact_extraction
 from modules.dashboard import render_dashboard
 from modules.evidence_upload import render_evidence_upload
+from modules.experimental_validation import render_experimental_validation
 from modules.forensic_knowledge import render_forensic_knowledge
+from modules.forensic_reports import render_forensic_reports
 from modules.forensic_timeline import render_forensic_timeline
 from modules.investigation_ai import render_investigation_ai
 from modules.investigations import render_investigations
@@ -23,11 +25,34 @@ from modules.settings_docs import render_settings_and_docs
 from modules.temporal_analysis import render_temporal_analysis
 from modules.time_anchors import render_time_anchors
 
-PHASE_MODULE_REGISTRY = {
-    "Investigation Reports": (
-        "Phase 12",
-        "ReportLab PDF investigation report builder plus CSV and JSON forensic evidence exports.",
-    ),
+NAV_GROUPS = {
+    "Investigation Management": [
+        "Dashboard",
+        "Investigations",
+        "Evidence Upload",
+    ],
+    "Forensic Analysis": [
+        "Artifact Extraction",
+        "Time Anchor Analysis",
+        "Clock Offset Analysis",
+        "NTFS Manipulation Detection",
+        "ML Anomaly Detection",
+        "Forensic Timeline",
+    ],
+    "AI Investigation": [
+        "AI Knowledge Assistant",
+        "Investigation AI Assistant",
+    ],
+    "Reporting": [
+        "Investigation Reports",
+    ],
+    "Research & Evaluation": [
+        "Experimental Validation",
+        "Benchmark Results",
+    ],
+    "System": [
+        "Settings and Documentation",
+    ],
 }
 
 
@@ -40,7 +65,7 @@ def _apply_theme_css() -> None:
                 color: #E2E8F0;
             }
             section[data-testid="stSidebar"] {
-                background-color: #0F172A;
+                background-color: #0D1526;
                 border-right: 1px solid #1E293B;
             }
             div[data-testid="stMetric"] {
@@ -82,9 +107,10 @@ def main() -> None:
         st.title(settings.app_name)
         st.caption("Explainable Temporal Digital Forensics")
         st.divider()
+        selected_group = st.selectbox("Workspace Section", options=list(NAV_GROUPS.keys()))
         selected_page = st.radio(
-            "Navigation",
-            options=list(settings.navigation_pages),
+            "Module",
+            options=NAV_GROUPS[selected_group],
             label_visibility="collapsed",
         )
         st.divider()
@@ -114,28 +140,15 @@ def main() -> None:
         render_forensic_knowledge(settings)
     elif selected_page == "Investigation AI Assistant":
         render_investigation_ai(settings)
+    elif selected_page == "Investigation Reports":
+        render_forensic_reports(settings)
+    elif selected_page == "Experimental Validation":
+        render_experimental_validation(settings, initial_tab="overview")
+    elif selected_page == "Benchmark Results":
+        render_experimental_validation(settings, initial_tab="charts")
     elif selected_page == "Settings and Documentation":
         metrics = get_dashboard_metrics(settings.db_path)
         render_settings_and_docs(settings, metrics)
-    else:
-        phase_label, scope_summary = PHASE_MODULE_REGISTRY.get(
-            selected_page,
-            ("Upcoming Phase", "Scheduled module under phased development."),
-        )
-        st.header(selected_page)
-        st.markdown(
-            f"""
-            <div class="eta-banner">
-                <strong>Scheduled for {phase_label}</strong><br/>
-                <span style="color:#94A3B8;">{scope_summary}</span>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-        st.info(
-            "This module is scheduled for a subsequent phase and intentionally omits placeholder "
-            "or fabricated outputs until its dedicated backend implementation is complete."
-        )
 
 
 if __name__ == "__main__":

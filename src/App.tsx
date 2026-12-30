@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   Anchor,
+  BarChart3,
   BookOpen,
   BrainCircuit,
   Clock,
@@ -9,30 +11,43 @@ import {
   Database,
   FileSearch,
   FileText,
+  FlaskConical,
   FolderOpen,
   GanttChart,
   LayoutDashboard,
-  RefreshCw,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   Upload,
 } from 'lucide-react';
-import ArtifactExtractionView from './components/ArtifactExtractionView';
-import EvidenceUploadView from './components/EvidenceUploadView';
-import ForensicKnowledgeView from './components/ForensicKnowledgeView';
-import ForensicTimelineView from './components/ForensicTimelineView';
-import InvestigationAIView from './components/InvestigationAIView';
-import InvestigationsView from './components/InvestigationsView';
-import MLAnalysisView from './components/MLAnalysisView';
-import NTFSAnalysisView from './components/NTFSAnalysisView';
-import TemporalAnalysisView from './components/TemporalAnalysisView';
-import TimeAnchorView from './components/TimeAnchorView';
+import AppHeader from './components/ui/AppHeader';
+import AppSidebar, { type NavItemDef } from './components/ui/AppSidebar';
+import MetricCard from './components/ui/MetricCard';
+import PageHeader from './components/ui/PageHeader';
+import StatusBadge from './components/ui/StatusBadge';
+import { ErrorState, LoadingState } from './components/ui/StateBlocks';
+
+const ArtifactExtractionView = lazy(() => import('./components/ArtifactExtractionView'));
+const EvidenceUploadView = lazy(() => import('./components/EvidenceUploadView'));
+const ExperimentalValidationView = lazy(() => import('./components/ExperimentalValidationView'));
+const ForensicKnowledgeView = lazy(() => import('./components/ForensicKnowledgeView'));
+const ForensicReportWorkbench = lazy(() => import('./components/ForensicReportWorkbench'));
+const ForensicTimelineView = lazy(() => import('./components/ForensicTimelineView'));
+const InvestigationAIView = lazy(() => import('./components/InvestigationAIView'));
+const InvestigationsView = lazy(() => import('./components/InvestigationsView'));
+const MLAnalysisView = lazy(() => import('./components/MLAnalysisView'));
+const NTFSAnalysisView = lazy(() => import('./components/NTFSAnalysisView'));
+const TemporalAnalysisView = lazy(() => import('./components/TemporalAnalysisView'));
+const TimeAnchorView = lazy(() => import('./components/TimeAnchorView'));
 
 interface DashboardCounts {
   total_investigations: number;
   uploaded_evidence_files: number;
+  verified_evidence_files?: number;
+  integrity_failures?: number;
   extracted_forensic_events: number;
   identified_time_anchors: number;
+  temporal_boundaries?: number;
   detected_anomalies: number;
   manipulation_indicators: number;
   indexed_rag_documents: number;
@@ -111,181 +126,26 @@ type NavItemKey =
   | 'AI Knowledge Assistant'
   | 'Investigation AI Assistant'
   | 'Investigation Reports'
+  | 'Experimental Validation'
+  | 'Benchmark Results'
   | 'Settings and Documentation';
 
-interface ModuleMetadata {
-  key: NavItemKey;
-  phase: string;
-  state: 'Active' | 'Scheduled';
-  icon: typeof LayoutDashboard;
-  tables: string[];
-  summary: string;
-  methodology: string;
-}
-
-const MODULES: ModuleMetadata[] = [
-  {
-    key: 'Dashboard',
-    phase: 'Phase 1',
-    state: 'Active',
-    icon: LayoutDashboard,
-    tables: ['investigations', 'evidence_files', 'forensic_events', 'time_anchors', 'ml_anomalies', 'ntfs_findings', 'audit_logs'],
-    summary: 'Real-time operational overview computed directly from the SQLite forensic database.',
-    methodology: 'Queries live relational row counts and recent audit records without hardcoded statistics.',
-  },
-  {
-    key: 'Investigations',
-    phase: 'Phase 2',
-    state: 'Active',
-    icon: FolderOpen,
-    tables: ['investigations', 'evidence_files', 'audit_logs'],
-    summary: 'Case creation, deterministic Investigation ID generation, investigator metadata, status lifecycle, and confirmed deletion.',
-    methodology: 'Every creation, update, and confirmed deletion appends a structured record to audit_logs.',
-  },
-  {
-    key: 'Evidence Upload',
-    phase: 'Phase 3',
-    state: 'Active',
-    icon: Upload,
-    tables: ['evidence_files', 'evidence_verifications', 'audit_logs'],
-    summary: 'Read-only ingestion of Chrome SQLite, EVTX, MFTECmd/USN/LogFile CSV, JSON, and research PDF artifacts with SHA-256 verification.',
-    methodology: 'Validates MIME/extension and file size, writes immutable evidence copies, and preserves SHA-256 digests.',
-  },
-  {
-    key: 'Artifact Extraction',
-    phase: 'Phase 4',
-    state: 'Active',
-    icon: FileSearch,
-    tables: ['forensic_events', 'extraction_runs', 'evidence_files'],
-    summary: 'Dedicated parsers for Chrome History/Downloads/Cookies, Windows Event Logs (EVTX), and NTFS ($MFT, $UsnJrnl, $LogFile CSV adapters).',
-    methodology: 'Normalizes timestamps into UTC while strictly preserving original raw timestamps, $SI vs. $FN attributes, and before/after SHA-256 proofs.',
-  },
-  {
-    key: 'Time Anchor Analysis',
-    phase: 'Phase 5',
-    state: 'Active',
-    icon: Anchor,
-    tables: ['time_anchors', 'clock_offset_estimates', 'anchor_correlations', 'forensic_events'],
-    summary: 'Identifies candidate time anchors, validates external references with strict timezone checks, computes signed clock offsets, and correlates Phase 4 events.',
-    methodology: 'Implements Vanini et al. (2024): Clock Offset = External Reference Time - System Timestamp, with uncertainty propagation and 7-point explainability.',
-  },
-  {
-    key: 'Clock Offset Analysis',
-    phase: 'Phase 6',
-    state: 'Active',
-    icon: Clock,
-    tables: [
-      'temporal_analysis_runs',
-      'temporal_windows',
-      'temporal_boundaries',
-      'temporal_anomalies',
-      'clock_model_segments',
-      'time_anchors',
-    ],
-    summary: 'Computes fixed/sliding windowed clock offsets, WLS clock drift, interval-bounded temporal boundaries, rule-based temporal anomalies, and piecewise clock models.',
-    methodology: 'Avoids applying a single global offset across clock jumps, withholds unsupported extrapolation, and attaches 8-part forensic explanations.',
-  },
-  {
-    key: 'NTFS Manipulation Detection',
-    phase: 'Phase 7',
-    state: 'Active',
-    icon: ShieldAlert,
-    tables: [
-      'ntfs_analysis_runs',
-      'ntfs_detection_findings',
-      'ntfs_record_correlations',
-      'ntfs_rule_results',
-      'ntfs_investigator_reviews',
-      'forensic_events',
-    ],
-    summary: 'Explainable 10-rule NTFS timestamp manipulation detection and cross-artifact correlation across parsed $MFT, $UsnJrnl, and $LogFile CSV exports, Phase 5 anchors, and Phase 6 temporal boundaries.',
-    methodology: 'Follows Oh, Lee & Hwang (2024) with 12-part structured explanations, identifier-prioritized correlation, legitimate behavior & NTFS tunneling controls, and auditable investigator review.',
-  },
-  {
-    key: 'ML Anomaly Detection',
-    phase: 'Phase 8',
-    state: 'Active',
-    icon: Cpu,
-    tables: [
-      'ml_analysis_runs',
-      'ml_models',
-      'temporal_anomaly_predictions',
-      'ml_feature_snapshots',
-      'ml_anomaly_explanations',
-      'ml_forensic_correlations',
-    ],
-    summary: 'Unsupervised Isolation Forest temporal anomaly scoring across 27 engineered features with 8-part analytical explainability and cross-module forensic correlation.',
-    methodology: 'Requires explicit investigator authorization to train, persists SHA-256-verified JSON models without pickle, and produces advisory isolation scores only — never standalone proof of tampering.',
-  },
-  {
-    key: 'Forensic Timeline',
-    phase: 'Phase 9',
-    state: 'Active',
-    icon: GanttChart,
-    tables: [
-      'timeline_snapshots',
-      'timeline_events_cache',
-      'forensic_events',
-      'time_anchors',
-      'temporal_boundaries',
-      'clock_model_segments',
-      'ntfs_detection_findings',
-      'temporal_anomaly_predictions',
-    ],
-    summary: 'Unified interactive chronological forensic timeline across Phases 4–8 with 5 analytical modes, uncertainty intervals, 10-part event explainability, identifier-grounded correlation, and safe CSV export.',
-    methodology: 'Preserves observed normalized UTC timestamps verbatim, separates estimated corrected timestamps and advisory findings, and never fabricates missing timestamps.',
-  },
-  {
-    key: 'AI Knowledge Assistant',
-    phase: 'Phase 10',
-    state: 'Active',
-    icon: BookOpen,
-    tables: [
-      'knowledge_categories',
-      'knowledge_documents',
-      'knowledge_chunks',
-      'knowledge_index_runs',
-      'knowledge_conversations',
-      'knowledge_messages',
-      'knowledge_retrieval_logs',
-    ],
-    summary: 'Grounded, source-cited RAG Digital Forensic Knowledge Assistant with local semantic embeddings, SHA-256-verified vector indexing, conflict detection, and strictly isolated Investigation Context Mode.',
-    methodology: 'Defaults to local retrieval-only mode with zero external transmission; requires explicit investigator authorization before invoking server-side Gemini synthesis and verifies every inline citation against retrieved passages.',
-  },
-  {
-    key: 'Investigation AI Assistant',
-    phase: 'Phase 11',
-    state: 'Active',
-    icon: BrainCircuit,
-    tables: [
-      'ai_investigation_sessions',
-      'ai_investigation_messages',
-      'ai_investigation_explanations',
-      'ai_evidence_relationships',
-      'ai_investigation_summaries',
-      'ai_recommendations',
-    ],
-    summary: 'Investigation-aware Explainable AI Assistant correlating Phases 1–10 evidence, temporal models, NTFS findings, Isolation Forest ML outputs, and Phase 10 RAG citations with human investigator review.',
-    methodology: 'Reads Phases 1–10 via strict SQLite read-only mode, locks every session to a single investigation, defaults to local grounded synthesis, verifies all record IDs and citations, and never mutates original evidence or findings.',
-  },
-  {
-    key: 'Investigation Reports',
-    phase: 'Phase 12',
-    state: 'Scheduled',
-    icon: FileText,
-    tables: ['reports', 'investigations', 'evidence_files', 'explanations'],
-    summary: 'Generates structured ReportLab PDF investigation reports along with CSV and JSON evidence exports.',
-    methodology: 'Includes evidence SHA-256 inventories, limitations, uncertainty disclosures, and clearly separates AI commentary from verified facts.',
-  },
-  {
-    key: 'Settings and Documentation',
-    phase: 'Phase 1',
-    state: 'Active',
-    icon: Settings,
-    tables: ['schema_migrations', 'audit_logs'],
-    summary: 'Active Python runtime settings, integrity policies, SQLite schema inspection, and local setup instructions.',
-    methodology: 'Reflects live values loaded by config/settings.py and database/db.py.',
-  },
+const NAV_ITEMS: NavItemDef<NavItemKey>[] = [
+  { key: 'Dashboard', label: 'Dashboard', group: 'Investigation Management', phase: 'Phase 1', icon: LayoutDashboard },
+  { key: 'Investigations', label: 'Investigations', group: 'Investigation Management', phase: 'Phase 2', icon: FolderOpen },
+  { key: 'Evidence Upload', label: 'Evidence Management', group: 'Investigation Management', phase: 'Phase 3', icon: Upload },
+  { key: 'Artifact Extraction', label: 'Artifact Extraction', group: 'Forensic Analysis', phase: 'Phase 4', icon: FileSearch },
+  { key: 'Time Anchor Analysis', label: 'Time Anchor Analysis', group: 'Forensic Analysis', phase: 'Phase 5', icon: Anchor },
+  { key: 'Clock Offset Analysis', label: 'Clock Offset Analysis', group: 'Forensic Analysis', phase: 'Phase 6', icon: Clock },
+  { key: 'NTFS Manipulation Detection', label: 'NTFS Analysis', group: 'Forensic Analysis', phase: 'Phase 7', icon: ShieldAlert },
+  { key: 'ML Anomaly Detection', label: 'ML Anomaly Detection', group: 'Forensic Analysis', phase: 'Phase 8', icon: Cpu },
+  { key: 'Forensic Timeline', label: 'Timeline Reconstruction', group: 'Forensic Analysis', phase: 'Phase 9', icon: GanttChart },
+  { key: 'AI Knowledge Assistant', label: 'Forensic Knowledge Assistant', group: 'AI Investigation', phase: 'Phase 10', icon: BookOpen },
+  { key: 'Investigation AI Assistant', label: 'Explainable AI Assistant', group: 'AI Investigation', phase: 'Phase 11', icon: BrainCircuit },
+  { key: 'Investigation Reports', label: 'Investigation Reports', group: 'Reporting', phase: 'Phase 12', icon: FileText },
+  { key: 'Experimental Validation', label: 'Experimental Validation', group: 'Research & Evaluation', phase: 'Phase 13', icon: FlaskConical },
+  { key: 'Benchmark Results', label: 'Benchmark Results', group: 'Research & Evaluation', phase: 'Phase 13', icon: BarChart3 },
+  { key: 'Settings and Documentation', label: 'Settings & Docs', group: 'System', phase: 'Phase 1', icon: Settings },
 ];
 
 const PHASE_PLAN = [
@@ -298,11 +158,11 @@ const PHASE_PLAN = [
   { phase: 'Phase 7', scope: 'NTFS timestamp manipulation detection (Oh, Lee & Hwang, 2024)', status: 'Completed' },
   { phase: 'Phase 8', scope: 'Isolation Forest temporal anomaly detection, explainability & cross-module correlation', status: 'Completed' },
   { phase: 'Phase 9', scope: 'Unified interactive digital forensic timeline, correlation & event reconstruction', status: 'Completed' },
-  { phase: 'Phase 10', scope: 'Grounded RAG Digital Forensic Knowledge Assistant (local vector store, citations, privacy controls & Gemini)', status: 'Completed' },
-  { phase: 'Phase 11', scope: 'Explainable AI-Assisted Digital Forensic Investigation & Evidence Interpretation (Phases 1–10 synthesis, gap explorer & review)', status: 'Completed' },
-  { phase: 'Phase 12', scope: 'ReportLab PDF reporting, CSV & JSON forensic exports', status: 'Next' },
-  { phase: 'Phase 13', scope: 'Synthetic datasets, experimental metrics & full QA testing', status: 'Pending' },
-  { phase: 'Phase 14', scope: 'UI/UX refinement and end-to-end integration verification', status: 'Pending' },
+  { phase: 'Phase 10', scope: 'Grounded RAG Digital Forensic Knowledge Assistant (local vector store, citations & Gemini)', status: 'Completed' },
+  { phase: 'Phase 11', scope: 'Explainable AI-Assisted Digital Forensic Investigation & Evidence Interpretation', status: 'Completed' },
+  { phase: 'Phase 12', scope: 'Automated ReportLab PDF, HTML & formula-safe CSV forensic reporting with SHA-256 verification', status: 'Completed' },
+  { phase: 'Phase 13', scope: 'Reproducible synthetic datasets, experimental benchmarks & research visualizations', status: 'Completed' },
+  { phase: 'Phase 14', scope: 'Professional UI/UX refinement, responsive design, accessibility & design system', status: 'Active' },
   { phase: 'Phase 15', scope: 'Final academic documentation and demonstration package', status: 'Pending' },
 ];
 
@@ -312,6 +172,20 @@ export default function App() {
   const [statusData, setStatusData] = useState<SystemStatusResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const loadStatus = useCallback(async () => {
     setLoading(true);
@@ -334,126 +208,155 @@ export default function App() {
     void loadStatus();
   }, [loadStatus]);
 
-  const activeModule = MODULES.find((m) => m.key === selectedNav) ?? MODULES[0];
+  const activeNav = useMemo(
+    () => NAV_ITEMS.find((m) => m.key === selectedNav) ?? NAV_ITEMS[0],
+    [selectedNav]
+  );
+
+  const activeCaseLabel = useMemo(() => {
+    if (!statusData?.recent_investigations.length) return undefined;
+    const match = pendingCaseId
+      ? statusData.recent_investigations.find((i) => i.investigation_id === pendingCaseId)
+      : statusData.recent_investigations[0];
+    const target = match ?? statusData.recent_investigations[0];
+    return `${target.investigation_id} — ${target.case_title}`;
+  }, [statusData, pendingCaseId]);
+
+  const integrityFailures = statusData?.counts.integrity_failures ?? 0;
 
   return (
-    <div className="min-h-screen flex bg-[#0A1120] text-slate-100">
-      <aside className="w-64 shrink-0 border-r border-slate-800 bg-[#0D1526] flex flex-col">
-        <div className="px-5 py-5 border-b border-slate-800">
-          <div className="text-base font-bold tracking-tight text-slate-50 whitespace-nowrap">
-            ETA-Forensics
-          </div>
-          <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-            Temporal Digital Forensics Workbench
-          </p>
-        </div>
+    <div className="eta-shell min-h-screen flex bg-[#0A1120] text-slate-100">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-0.5" aria-label="Primary modules">
-          {MODULES.map((mod) => {
-            const Icon = mod.icon;
-            const isSelected = selectedNav === mod.key;
-            return (
-              <button
-                key={mod.key}
-                type="button"
-                onClick={() => setSelectedNav(mod.key)}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md text-left text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-blue-500 ${
-                  isSelected
-                    ? 'bg-blue-600/15 text-blue-300 font-medium'
-                    : 'text-slate-300 hover:bg-slate-800/60 hover:text-slate-100'
-                }`}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <Icon className="w-4 h-4 shrink-0 opacity-80" aria-hidden="true" />
-                  <span className="truncate">{mod.key}</span>
-                </span>
-                <span className="text-[11px] font-mono text-slate-500 shrink-0">
-                  {mod.phase.replace('Phase ', 'P')}
-                </span>
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="px-5 py-4 border-t border-slate-800 text-xs text-slate-400 space-y-1">
-          <div className="font-mono text-slate-300">
-            {statusData ? statusData.settings.app_version : 'Phase 1 Foundation'}
-          </div>
-          <div>
-            SQLite {statusData ? statusData.database.sqlite_version : '3.x'} · Schema v
-            {statusData ? statusData.database.schema_version : '1'}
-          </div>
-        </div>
-      </aside>
+      <AppSidebar
+        items={NAV_ITEMS}
+        selectedKey={selectedNav}
+        onSelect={setSelectedNav}
+        appVersion={statusData ? statusData.settings.app_version : '0.12.0-phase12'}
+        sqliteVersion={statusData ? statusData.database.sqlite_version : '3.x'}
+        schemaVersion={statusData ? statusData.database.schema_version : 12}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+      />
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="h-16 px-8 border-b border-slate-800 bg-[#0D1526]/80 flex items-center justify-between gap-8">
-          <div className="flex items-center gap-2 text-sm min-w-0">
-            <span className="text-slate-400 whitespace-nowrap shrink-0">ETA-Forensics</span>
-            <span className="text-slate-600" aria-hidden="true">/</span>
-            <span className="text-slate-100 font-medium truncate">{selectedNav}</span>
-          </div>
+        <AppHeader
+          groupLabel={activeNav.group}
+          pageTitle={activeNav.label}
+          activeCaseLabel={activeCaseLabel}
+          theme={theme}
+          onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          onRefresh={() => void loadStatus()}
+          loading={loading}
+        />
 
-          <button
-            type="button"
-            onClick={() => void loadStatus()}
-            disabled={loading}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-xs font-medium bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-400"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-            <span>Refresh Live Metrics</span>
-          </button>
-        </header>
-
-        <main className="flex-1 px-8 py-8 max-w-6xl w-full space-y-8">
-          {error && (
-            <div
-              role="alert"
-              className="p-4 rounded-lg border border-red-900/70 bg-red-950/30 text-sm text-red-200"
-            >
-              Unable to load live SQLite backend status: {error}
-            </div>
-          )}
+        <main id="main-content" className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-7xl w-full mx-auto space-y-6">
+          {error && <ErrorState message={`Unable to load live SQLite backend status: ${error}`} />}
 
           {selectedNav === 'Dashboard' && (
             <>
-              <section className="space-y-2">
-                <h1 className="text-2xl font-semibold tracking-tight text-slate-50 [text-wrap:balance]">
-                  Forensic Investigation Dashboard
-                </h1>
-                <p className="text-sm text-slate-400 max-w-3xl leading-relaxed">
-                  An Explainable AI-Assisted Framework for Automated Time-Anchor Identification and
-                  Temporal Anomaly Analysis in Digital Forensics. All counters below are queried
-                  live from SQLite (<span className="font-mono text-slate-300">data/eta_forensics.db</span>).
-                </p>
-              </section>
+              <PageHeader
+                phase="ETA-Forensics · Operational Overview"
+                title="Digital Forensic Investigation Dashboard"
+                description="Live database-backed telemetry across evidence custody, artifact extraction, time-anchor correlation, clock offset modeling, NTFS manipulation detection, ML anomaly scoring, timeline reconstruction, and reporting."
+                statusLabel={integrityFailures > 0 ? 'FAIL' : 'Active'}
+                actions={
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedNav('Investigations')}
+                      className="rounded-md border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-100 hover:bg-slate-700"
+                    >
+                      Manage Cases
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedNav('Investigation Reports')}
+                      className="rounded-md bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-500"
+                    >
+                      Generate Report
+                    </button>
+                  </div>
+                }
+              />
+
+              {integrityFailures > 0 && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-red-700/80 bg-red-950/40 px-4 py-3 text-xs sm:text-sm text-red-200 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <AlertTriangle className="h-4 w-4 text-red-400 shrink-0" aria-hidden="true" />
+                    <span>
+                      <strong>Evidence Integrity Alert:</strong> {integrityFailures} evidence file(s) report FAIL or MISSING status.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedNav('Evidence Upload')}
+                    className="rounded border border-red-600 px-2.5 py-1 text-xs font-medium text-red-100 hover:bg-red-900/50 shrink-0"
+                  >
+                    Inspect Evidence
+                  </button>
+                </div>
+              )}
 
               <section aria-label="Live database metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {[
-                  { label: 'Total Investigations', value: statusData?.counts.total_investigations ?? 0, table: 'investigations' },
-                  { label: 'Uploaded Evidence Files', value: statusData?.counts.uploaded_evidence_files ?? 0, table: 'evidence_files' },
-                  { label: 'Extracted Forensic Events', value: statusData?.counts.extracted_forensic_events ?? 0, table: 'forensic_events' },
-                  { label: 'Identified Time Anchors', value: statusData?.counts.identified_time_anchors ?? 0, table: 'time_anchors' },
-                  { label: 'Detected Anomalies', value: statusData?.counts.detected_anomalies ?? 0, table: 'ml_anomalies' },
-                  { label: 'Manipulation Indicators', value: statusData?.counts.manipulation_indicators ?? 0, table: 'ntfs_findings' },
-                ].map((metric) => (
-                  <div
-                    key={metric.label}
-                    className="p-5 rounded-lg border border-slate-800 bg-[#111B2E] flex flex-col justify-between gap-3"
-                  >
-                    <div className="text-xs font-medium text-slate-400">{metric.label}</div>
-                    <div className="text-3xl font-semibold font-mono tabular-nums text-slate-50">
-                      {loading && !statusData ? '—' : metric.value}
-                    </div>
-                    <div className="text-xs font-mono text-slate-500">
-                      Source table: {metric.table}
-                    </div>
-                  </div>
-                ))}
+                <MetricCard
+                  label="Total Investigations"
+                  value={statusData?.counts.total_investigations ?? 0}
+                  subtitle="Table: investigations"
+                  icon={FolderOpen}
+                  loading={loading && !statusData}
+                  onClick={() => setSelectedNav('Investigations')}
+                />
+                <MetricCard
+                  label="Evidence Files (Verified)"
+                  value={`${statusData?.counts.uploaded_evidence_files ?? 0} (${statusData?.counts.verified_evidence_files ?? 0} PASS)`}
+                  subtitle="Table: evidence_files"
+                  icon={ShieldCheck}
+                  loading={loading && !statusData}
+                  onClick={() => setSelectedNav('Evidence Upload')}
+                />
+                <MetricCard
+                  label="Extracted Forensic Events"
+                  value={statusData?.counts.extracted_forensic_events ?? 0}
+                  subtitle="Table: forensic_events"
+                  icon={FileSearch}
+                  loading={loading && !statusData}
+                  onClick={() => setSelectedNav('Artifact Extraction')}
+                />
+                <MetricCard
+                  label="Identified Time Anchors"
+                  value={statusData?.counts.identified_time_anchors ?? 0}
+                  subtitle={`Temporal boundaries: ${statusData?.counts.temporal_boundaries ?? 0}`}
+                  icon={Anchor}
+                  loading={loading && !statusData}
+                  onClick={() => setSelectedNav('Time Anchor Analysis')}
+                />
+                <MetricCard
+                  label="NTFS Manipulation Indicators"
+                  value={statusData?.counts.manipulation_indicators ?? 0}
+                  subtitle="Table: ntfs_detection_findings"
+                  icon={ShieldAlert}
+                  loading={loading && !statusData}
+                  onClick={() => setSelectedNav('NTFS Manipulation Detection')}
+                />
+                <MetricCard
+                  label="ML & Temporal Anomalies"
+                  value={statusData?.counts.detected_anomalies ?? 0}
+                  subtitle={`Generated reports: ${statusData?.counts.generated_reports ?? 0}`}
+                  icon={Cpu}
+                  loading={loading && !statusData}
+                  onClick={() => setSelectedNav('ML Anomaly Detection')}
+                />
               </section>
 
               <section className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-                <div className="lg:col-span-3 rounded-lg border border-slate-800 bg-[#111B2E] overflow-hidden">
+                <div className="eta-card lg:col-span-3 rounded-lg border border-slate-800 bg-[#111B2E] overflow-hidden">
                   <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
                     <h2 className="text-sm font-semibold text-slate-100">Recent Investigations</h2>
                     <span className="text-xs font-mono text-slate-400 tabular-nums">
@@ -469,28 +372,30 @@ export default function App() {
                               <th className="py-2 pr-4 font-medium">Case ID</th>
                               <th className="py-2 pr-4 font-medium">Title</th>
                               <th className="py-2 pr-4 font-medium">Investigator</th>
+                              <th className="py-2 pr-4 font-medium">Evidence</th>
                               <th className="py-2 font-medium">Status</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-800/70">
                             {statusData.recent_investigations.map((inv) => (
                               <tr key={inv.investigation_id} className="hover:bg-slate-800/30">
-                                <td className="py-2.5 pr-4 font-mono">
+                                <td className="py-2.5 pr-4 font-mono whitespace-nowrap">
                                   <button
                                     type="button"
                                     onClick={() => {
                                       setPendingCaseId(inv.investigation_id);
                                       setSelectedNav('Investigations');
                                     }}
-                                    className="text-blue-300 hover:text-blue-200 underline-offset-2 hover:underline"
+                                    className="text-blue-400 hover:text-blue-300 underline-offset-2 hover:underline"
                                   >
                                     {inv.investigation_id}
                                   </button>
                                 </td>
                                 <td className="py-2.5 pr-4 text-slate-200">{inv.case_title}</td>
                                 <td className="py-2.5 pr-4 text-slate-400">{inv.investigator_name}</td>
-                                <td className="py-2.5 font-mono text-slate-300">
-                                  {inv.investigation_status || inv.status}
+                                <td className="py-2.5 pr-4 font-mono text-slate-300">{inv.evidence_count}</td>
+                                <td className="py-2.5">
+                                  <StatusBadge label={inv.investigation_status || inv.status} />
                                 </td>
                               </tr>
                             ))}
@@ -501,8 +406,7 @@ export default function App() {
                       <div className="py-6 text-sm text-slate-400 space-y-3">
                         <p className="text-slate-200 font-medium">No investigations recorded yet.</p>
                         <p className="leading-relaxed">
-                          The Phase 2 Investigation Management module is live. Register your first
-                          digital forensic case to begin tracking metadata and audit trails.
+                          Register your first digital forensic case to begin tracking evidence integrity and temporal analysis.
                         </p>
                         <button
                           type="button"
@@ -516,21 +420,21 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="lg:col-span-2 rounded-lg border border-slate-800 bg-[#111B2E] overflow-hidden">
+                <div className="eta-card lg:col-span-2 rounded-lg border border-slate-800 bg-[#111B2E] overflow-hidden">
                   <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
-                    <h2 className="text-sm font-semibold text-slate-100">Audit & Processing Activity</h2>
+                    <h2 className="text-sm font-semibold text-slate-100">Audit &amp; Processing Activity</h2>
                     <Activity className="w-4 h-4 text-slate-500" aria-hidden="true" />
                   </div>
                   <div className="p-5">
                     {statusData && statusData.recent_activity.length > 0 ? (
                       <ul className="divide-y divide-slate-800/70 text-xs">
-                        {statusData.recent_activity.map((entry) => (
+                        {statusData.recent_activity.slice(0, 8).map((entry) => (
                           <li key={entry.log_id} className="py-2.5 first:pt-0 last:pb-0 space-y-1">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="font-mono text-slate-200">{entry.action}</span>
-                              <span className="text-slate-500">{entry.actor}</span>
+                              <span className="font-mono text-slate-200 truncate">{entry.action}</span>
+                              <span className="text-slate-400 shrink-0">{entry.actor}</span>
                             </div>
-                            <div className="text-slate-400 font-mono text-[11px]">
+                            <div className="text-slate-500 font-mono text-[11px] truncate">
                               {entry.module} · {entry.created_at}
                             </div>
                           </li>
@@ -543,10 +447,10 @@ export default function App() {
                 </div>
               </section>
 
-              <section className="rounded-lg border border-slate-800 bg-[#111B2E] overflow-hidden">
+              <section className="eta-card rounded-lg border border-slate-800 bg-[#111B2E] overflow-hidden">
                 <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
                   <h2 className="text-sm font-semibold text-slate-100">Phased Development Roadmap</h2>
-                  <span className="text-xs text-slate-400">Phase 11 of 15 Completed</span>
+                  <span className="text-xs text-slate-400">Phases 1–13 Verified · Phase 14 Active</span>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
@@ -554,7 +458,7 @@ export default function App() {
                       <tr className="border-b border-slate-800 text-slate-400">
                         <th className="py-3 px-5 font-medium w-28">Phase</th>
                         <th className="py-3 px-5 font-medium">Deliverable Scope</th>
-                        <th className="py-3 px-5 font-medium text-right w-32">State</th>
+                        <th className="py-3 px-5 font-medium text-right w-36">State</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800/70">
@@ -562,16 +466,8 @@ export default function App() {
                         <tr key={item.phase} className="hover:bg-slate-800/30 transition-colors">
                           <td className="py-2.5 px-5 font-mono text-slate-200">{item.phase}</td>
                           <td className="py-2.5 px-5 text-slate-300">{item.scope}</td>
-                          <td
-                            className={`py-2.5 px-5 text-right font-mono ${
-                              item.status === 'Completed'
-                                ? 'text-emerald-400'
-                                : item.status === 'Next'
-                                  ? 'text-blue-400'
-                                  : 'text-slate-500'
-                            }`}
-                          >
-                            {item.status}
+                          <td className="py-2.5 px-5 text-right">
+                            <StatusBadge label={item.status} />
                           </td>
                         </tr>
                       ))}
@@ -584,20 +480,17 @@ export default function App() {
 
           {selectedNav === 'Settings and Documentation' && (
             <>
-              <section className="space-y-2">
-                <h1 className="text-2xl font-semibold tracking-tight text-slate-50">
-                  Settings and Documentation
-                </h1>
-                <p className="text-sm text-slate-400 max-w-3xl">
-                  Live Python configuration (<span className="font-mono text-slate-300">config/settings.py</span>) and
-                  initialized SQLite schema inventory (<span className="font-mono text-slate-300">database/db.py</span>).
-                </p>
-              </section>
+              <PageHeader
+                phase="Phase 1 · System Configuration"
+                title="Settings and Documentation"
+                description="Live Python configuration (config/settings.py) and initialized SQLite schema inventory (database/db.py)."
+                statusLabel="Active"
+              />
 
               <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="rounded-lg border border-slate-800 bg-[#111B2E] overflow-hidden">
+                <div className="eta-card rounded-lg border border-slate-800 bg-[#111B2E] overflow-hidden">
                   <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
-                    <h2 className="text-sm font-semibold text-slate-100">Forensic Integrity & Runtime Policy</h2>
+                    <h2 className="text-sm font-semibold text-slate-100">Forensic Integrity &amp; Runtime Policy</h2>
                     <Database className="w-4 h-4 text-slate-500" aria-hidden="true" />
                   </div>
                   <dl className="divide-y divide-slate-800/70 text-xs">
@@ -619,195 +512,147 @@ export default function App() {
                   </dl>
                 </div>
 
-                <div className="rounded-lg border border-slate-800 bg-[#111B2E] overflow-hidden">
+                <div className="eta-card rounded-lg border border-slate-800 bg-[#111B2E] overflow-hidden">
                   <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
                     <h2 className="text-sm font-semibold text-slate-100">Initialized SQLite Tables</h2>
                     <span className="text-xs font-mono text-slate-400 tabular-nums">
                       {statusData?.database.table_count ?? 0} tables
                     </span>
                   </div>
-                  <div className="divide-y divide-slate-800/70 grid grid-cols-2 text-xs font-mono text-slate-300">
+                  <div className="divide-y divide-slate-800/70 grid grid-cols-1 sm:grid-cols-2 text-xs font-mono text-slate-300 max-h-80 overflow-y-auto">
                     {(statusData?.database.tables ?? []).map((tbl) => (
-                      <div key={tbl} className="px-5 py-2.5">
+                      <div key={tbl} className="px-5 py-2.5 truncate">
                         {tbl}
                       </div>
                     ))}
                   </div>
                 </div>
               </section>
-
-              <section className="rounded-lg border border-slate-800 bg-[#111B2E] p-6 space-y-3">
-                <h2 className="text-sm font-semibold text-slate-100">Local Python / Streamlit Execution</h2>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  Install the Python 3.11+ dependencies in a virtual environment and launch the Streamlit
-                  workbench directly against the shared SQLite database:
-                </p>
-                <pre className="p-4 rounded-md bg-[#0A1120] border border-slate-800 text-xs font-mono text-slate-200 overflow-x-auto">
-{`python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python3 -m database --init
-python3 -m unittest discover -s tests -v
-streamlit run app.py`}
-                </pre>
-              </section>
             </>
           )}
 
-          {selectedNav === 'Investigations' && (
-            <InvestigationsView
-              caseTypes={
-                statusData?.settings.case_types ?? [
-                  'General Digital Forensics',
-                  'Timestamp Manipulation Investigation',
-                  'Clock Skew & Timeline Reconstruction',
-                  'Browser & User Activity Analysis',
-                  'Incident Response & Intrusion',
-                  'Insider Threat Investigation',
-                  'Academic / Controlled Experiment',
-                ]
-              }
-              statusBreakdown={statusData?.status_breakdown ?? {}}
-              initialSelectedId={pendingCaseId}
-              onClearInitialSelected={() => setPendingCaseId(null)}
-              onDataMutated={loadStatus}
-            />
-          )}
-
-          {selectedNav === 'Evidence Upload' && (
-            <EvidenceUploadView
-              evidenceCategories={
-                statusData?.settings.evidence_categories ?? {
-                  chrome_history_sqlite: 'Chrome History (SQLite)',
-                  chrome_cookies_sqlite: 'Chrome Cookies (SQLite)',
-                  windows_evtx: 'Windows Event Log (EVTX)',
-                  ntfs_mft_csv: 'NTFS $MFT (Parsed CSV)',
-                  ntfs_usn_csv: 'NTFS $UsnJrnl (Parsed CSV)',
-                  ntfs_logfile_csv: 'NTFS $LogFile (Parsed CSV)',
-                  general_csv: 'General Forensic CSV',
-                  json_evidence: 'JSON Evidence',
-                  pdf_document: 'PDF Forensic Document',
+          <Suspense fallback={<LoadingState message={`Loading ${activeNav.label}...`} />}>
+            {selectedNav === 'Investigations' && (
+              <InvestigationsView
+                caseTypes={
+                  statusData?.settings.case_types ?? [
+                    'General Digital Forensics',
+                    'Timestamp Manipulation Investigation',
+                    'Clock Skew & Timeline Reconstruction',
+                    'Browser & User Activity Analysis',
+                    'Incident Response & Intrusion',
+                    'Insider Threat Investigation',
+                    'Academic / Controlled Experiment',
+                  ]
                 }
-              }
-              onNavigateToInvestigations={() => setSelectedNav('Investigations')}
-              onDataMutated={loadStatus}
-            />
-          )}
+                statusBreakdown={statusData?.status_breakdown ?? {}}
+                initialSelectedId={pendingCaseId}
+                onClearInitialSelected={() => setPendingCaseId(null)}
+                onDataMutated={loadStatus}
+              />
+            )}
 
-          {selectedNav === 'Artifact Extraction' && (
-            <ArtifactExtractionView
-              extractionModules={
-                statusData?.settings.extraction_modules ?? {
-                  auto: 'Auto-select Parser (by Evidence Category)',
-                  chrome_parser: 'Chrome SQLite Parser (History / Downloads / Cookies)',
-                  evtx_parser: 'Windows Event Log Parser (EVTX)',
-                  mft_parser: 'NTFS $MFT CSV Parser (MFTECmd Compatible)',
-                  usn_parser: 'NTFS $UsnJrnl CSV Parser',
-                  logfile_parser: 'NTFS $LogFile CSV Parser',
+            {selectedNav === 'Evidence Upload' && (
+              <EvidenceUploadView
+                evidenceCategories={
+                  statusData?.settings.evidence_categories ?? {
+                    chrome_history_sqlite: 'Chrome History (SQLite)',
+                    chrome_cookies_sqlite: 'Chrome Cookies (SQLite)',
+                    windows_evtx: 'Windows Event Log (EVTX)',
+                    ntfs_mft_csv: 'NTFS $MFT (Parsed CSV)',
+                    ntfs_usn_csv: 'NTFS $UsnJrnl (Parsed CSV)',
+                    ntfs_logfile_csv: 'NTFS $LogFile (Parsed CSV)',
+                    general_csv: 'General Forensic CSV',
+                    json_evidence: 'JSON Evidence',
+                    pdf_document: 'PDF Forensic Document',
+                  }
                 }
-              }
-              onNavigateToEvidence={() => setSelectedNav('Evidence Upload')}
-              onDataMutated={loadStatus}
-            />
-          )}
+                onNavigateToInvestigations={() => setSelectedNav('Investigations')}
+                onDataMutated={loadStatus}
+              />
+            )}
 
-          {selectedNav === 'Time Anchor Analysis' && (
-            <TimeAnchorView
-              anchorTypes={
-                statusData?.settings.anchor_types ?? {
-                  system_clock_sync: 'System Clock Synchronization Event',
-                  ntp_sync_record: 'NTP Synchronization Record',
-                  windows_time_service: 'Windows Time Service Event',
-                  external_server_timestamp: 'External Server Timestamp',
-                  authenticated_service_log: 'Authenticated Application / Service Log',
-                  network_derived_timestamp: 'Network-Derived Timestamp',
-                  trusted_third_party_record: 'Trusted Third-Party Record',
+            {selectedNav === 'Artifact Extraction' && (
+              <ArtifactExtractionView
+                extractionModules={
+                  statusData?.settings.extraction_modules ?? {
+                    auto: 'Auto-select Parser (by Evidence Category)',
+                    chrome_parser: 'Chrome SQLite Parser (History / Downloads / Cookies)',
+                    evtx_parser: 'Windows Event Log Parser (EVTX)',
+                    mft_parser: 'NTFS $MFT CSV Parser (MFTECmd Compatible)',
+                    usn_parser: 'NTFS $UsnJrnl CSV Parser',
+                    logfile_parser: 'NTFS $LogFile CSV Parser',
+                  }
                 }
-              }
-              onNavigateToExtraction={() => setSelectedNav('Artifact Extraction')}
-              onDataMutated={loadStatus}
-            />
-          )}
+                onNavigateToEvidence={() => setSelectedNav('Evidence Upload')}
+                onDataMutated={loadStatus}
+              />
+            )}
 
-          {selectedNav === 'Clock Offset Analysis' && (
-            <TemporalAnalysisView
-              onNavigateToAnchors={() => setSelectedNav('Time Anchor Analysis')}
-              onDataMutated={loadStatus}
-            />
-          )}
+            {selectedNav === 'Time Anchor Analysis' && (
+              <TimeAnchorView
+                anchorTypes={
+                  statusData?.settings.anchor_types ?? {
+                    system_clock_sync: 'System Clock Synchronization Event',
+                    ntp_sync_record: 'NTP Synchronization Record',
+                    windows_time_service: 'Windows Time Service Event',
+                    external_server_timestamp: 'External Server Timestamp',
+                    authenticated_service_log: 'Authenticated Application / Service Log',
+                    network_derived_timestamp: 'Network-Derived Timestamp',
+                    trusted_third_party_record: 'Trusted Third-Party Record',
+                  }
+                }
+                onNavigateToExtraction={() => setSelectedNav('Artifact Extraction')}
+                onDataMutated={loadStatus}
+              />
+            )}
 
-          {selectedNav === 'NTFS Manipulation Detection' && (
-            <NTFSAnalysisView
-              onNavigateToExtraction={() => setSelectedNav('Artifact Extraction')}
-              onDataMutated={loadStatus}
-            />
-          )}
+            {selectedNav === 'Clock Offset Analysis' && (
+              <TemporalAnalysisView
+                onNavigateToAnchors={() => setSelectedNav('Time Anchor Analysis')}
+                onDataMutated={loadStatus}
+              />
+            )}
 
-          {selectedNav === 'ML Anomaly Detection' && (
-            <MLAnalysisView
-              onNavigateToExtraction={() => setSelectedNav('Artifact Extraction')}
-              onDataMutated={loadStatus}
-            />
-          )}
+            {selectedNav === 'NTFS Manipulation Detection' && (
+              <NTFSAnalysisView
+                onNavigateToExtraction={() => setSelectedNav('Artifact Extraction')}
+                onDataMutated={loadStatus}
+              />
+            )}
 
-          {selectedNav === 'Forensic Timeline' && (
-            <ForensicTimelineView
-              onNavigateToModule={(moduleKey) => setSelectedNav(moduleKey)}
-              onDataMutated={loadStatus}
-            />
-          )}
+            {selectedNav === 'ML Anomaly Detection' && (
+              <MLAnalysisView
+                onNavigateToExtraction={() => setSelectedNav('Artifact Extraction')}
+                onDataMutated={loadStatus}
+              />
+            )}
 
-          {selectedNav === 'AI Knowledge Assistant' && (
-            <ForensicKnowledgeView onDataMutated={loadStatus} />
-          )}
+            {selectedNav === 'Forensic Timeline' && (
+              <ForensicTimelineView
+                onNavigateToModule={(moduleKey) => setSelectedNav(moduleKey)}
+                onDataMutated={loadStatus}
+              />
+            )}
 
-          {selectedNav === 'Investigation AI Assistant' && (
-            <InvestigationAIView onDataMutated={loadStatus} />
-          )}
+            {selectedNav === 'AI Knowledge Assistant' && (
+              <ForensicKnowledgeView onDataMutated={loadStatus} />
+            )}
 
-          {selectedNav !== 'Dashboard' &&
-            selectedNav !== 'Investigations' &&
-            selectedNav !== 'Evidence Upload' &&
-            selectedNav !== 'Artifact Extraction' &&
-            selectedNav !== 'Time Anchor Analysis' &&
-            selectedNav !== 'Clock Offset Analysis' &&
-            selectedNav !== 'NTFS Manipulation Detection' &&
-            selectedNav !== 'ML Anomaly Detection' &&
-            selectedNav !== 'Forensic Timeline' &&
-            selectedNav !== 'AI Knowledge Assistant' &&
-            selectedNav !== 'Investigation AI Assistant' &&
-            selectedNav !== 'Settings and Documentation' && (
-            <section className="rounded-lg border border-slate-800 bg-[#111B2E] p-6 space-y-5">
-              <div className="space-y-1.5">
-                <div className="text-xs font-mono text-blue-400">
-                  {activeModule.phase} · {activeModule.state}
-                </div>
-                <h1 className="text-2xl font-semibold tracking-tight text-slate-50">
-                  {activeModule.key}
-                </h1>
-                <p className="text-sm text-slate-300 max-w-3xl leading-relaxed">
-                  {activeModule.summary}
-                </p>
-              </div>
+            {selectedNav === 'Investigation AI Assistant' && (
+              <InvestigationAIView onDataMutated={loadStatus} />
+            )}
 
-              <div className="pt-4 border-t border-slate-800 grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
-                <div className="space-y-1.5">
-                  <h2 className="text-xs font-semibold text-slate-400">Forensic Methodology & Guardrails</h2>
-                  <p className="text-slate-300 leading-relaxed">{activeModule.methodology}</p>
-                </div>
-                <div className="space-y-1.5">
-                  <h2 className="text-xs font-semibold text-slate-400">Provisioned Phase 1 SQLite Tables</h2>
-                  <p className="pt-1 font-mono text-xs text-slate-300 leading-relaxed">
-                    {activeModule.tables.join(' · ')}
-                  </p>
-                </div>
-              </div>
+            {selectedNav === 'Investigation Reports' && (
+              <ForensicReportWorkbench onDataMutated={loadStatus} />
+            )}
 
-              <div className="pt-4 border-t border-slate-800 text-xs text-slate-400">
-                This module is intentionally unstubbed during Phase 1 so no fabricated outputs or synthetic
-                statistics appear before its dedicated implementation phase.
-              </div>
-            </section>
-          )}
+            {(selectedNav === 'Experimental Validation' || selectedNav === 'Benchmark Results') && (
+              <ExperimentalValidationView
+                initialSection={selectedNav === 'Benchmark Results' ? 'benchmarks' : 'validation'}
+              />
+            )}
+          </Suspense>
         </main>
       </div>
     </div>

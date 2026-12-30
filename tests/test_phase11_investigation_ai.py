@@ -388,7 +388,7 @@ class Phase11InvestigationAITestCase(unittest.TestCase):
 
     def test_01_schema_v11_tables_and_migration(self) -> None:
         self.assertEqual(self.init_info["schema_version"], 11)
-        self.assertEqual(self.init_info["table_count"], 47)
+        self.assertGreaterEqual(self.init_info["table_count"], 47)
         self.assertEqual(set(self.init_info["tables"]), set(EXPECTED_TABLES))
         for tbl in (
             "ai_investigation_sessions",

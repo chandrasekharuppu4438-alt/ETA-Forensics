@@ -10,22 +10,38 @@ from config.settings import AppSettings
 
 
 def render_dashboard(settings: AppSettings, metrics: Dict[str, Any]) -> None:
-    """Renders real database-backed investigation metrics and audit activity."""
+    """Renders real database-backed investigation metrics, integrity alerts, and audit activity."""
     counts = metrics["counts"]
     db_info = metrics["database"]
 
     st.header("Forensic Investigation Dashboard")
     st.caption(settings.app_full_title)
 
+    integrity_failures = int(counts.get("integrity_failures", 0))
+    if integrity_failures > 0:
+        st.error(
+            f"Evidence Integrity Alert: {integrity_failures} evidence file(s) report "
+            "FAIL or MISSING verification status."
+        )
+
     row1 = st.columns(3)
     row1[0].metric("Total Investigations", counts["total_investigations"])
-    row1[1].metric("Uploaded Evidence Files", counts["uploaded_evidence_files"])
+    row1[1].metric(
+        "Evidence Files (Verified)",
+        f"{counts['uploaded_evidence_files']} ({counts.get('verified_evidence_files', 0)} PASS)",
+    )
     row1[2].metric("Extracted Forensic Events", counts["extracted_forensic_events"])
 
     row2 = st.columns(3)
-    row2[0].metric("Identified Time Anchors", counts["identified_time_anchors"])
-    row2[1].metric("Detected Anomalies", counts["detected_anomalies"])
-    row2[2].metric("Manipulation Indicators", counts["manipulation_indicators"])
+    row2[0].metric(
+        "Time Anchors (Boundaries)",
+        f"{counts['identified_time_anchors']} ({counts.get('temporal_boundaries', 0)} bnd)",
+    )
+    row2[1].metric("NTFS Manipulation Indicators", counts["manipulation_indicators"])
+    row2[2].metric(
+        "Anomalies (Generated Reports)",
+        f"{counts['detected_anomalies']} ({counts.get('generated_reports', 0)} rpts)",
+    )
 
     st.divider()
 
@@ -79,5 +95,5 @@ def render_dashboard(settings: AppSettings, metrics: Dict[str, Any]) -> None:
     st.divider()
     st.caption(
         f"Database: {db_info['path']} | SQLite {db_info['sqlite_version']} | "
-        f"{db_info['table_count']} tables initialized | WAL + Foreign Keys enabled"
+        f"Schema v{db_info['schema_version']} | {db_info['table_count']} tables initialized | WAL + Foreign Keys enabled"
     )

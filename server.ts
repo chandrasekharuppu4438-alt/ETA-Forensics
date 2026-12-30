@@ -13,6 +13,11 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const STAGING_DIR = path.resolve(__dirname, 'data', 'processed', '_staging');
 const UPLOAD_ROOT = path.resolve(__dirname, 'data', 'uploads');
+const REPORTS_ROOT = process.env.ETA_REPORTS_DIR
+  ? path.resolve(process.env.ETA_REPORTS_DIR)
+  : path.resolve(__dirname, 'data', 'reports');
+const SYNTHETIC_RESULTS_PATH = path.resolve(__dirname, 'data', 'synthetic', 'experimental_results.json');
+const FIGURES_ROOT = path.resolve(__dirname, 'docs', 'figures');
 
 type InvestigationCliCommand =
   | 'generate-id'
@@ -108,6 +113,16 @@ type InvestigationAICliCommand =
   | 'list-explanations'
   | 'get-explanation'
   | 'review-explanation';
+
+type ReportCliCommand =
+  | 'validate'
+  | 'preview'
+  | 'generate'
+  | 'list'
+  | 'details'
+  | 'download-info'
+  | 'verify'
+  | 'review';
 
 interface CliResult {
   statusCode: number;
@@ -212,7 +227,8 @@ function runPythonJsonCli(
     | 'database.ml_cli'
     | 'database.timeline_cli'
     | 'database.knowledge_cli'
-    | 'database.investigation_ai_cli',
+    | 'database.investigation_ai_cli'
+    | 'database.report_cli',
   command:
     | InvestigationCliCommand
     | EvidenceCliCommand
@@ -223,7 +239,8 @@ function runPythonJsonCli(
     | MlCliCommand
     | TimelineCliCommand
     | KnowledgeCliCommand
-    | InvestigationAICliCommand,
+    | InvestigationAICliCommand
+    | ReportCliCommand,
   payload: Record<string, unknown> = {}
 ): Promise<CliResult> {
   return new Promise((resolve, reject) => {
@@ -1745,6 +1762,246 @@ async function startServer() {
     } catch (error) {
       res.status(500).json({
         error: error instanceof Error ? error.message : 'Failed to record explanation review',
+      });
+    }
+  });
+
+  // Phase 12: Automated Forensic Report Generation API
+  const reportWriteLimiter = createRateLimiter(30, 60_000);
+  const reportReadLimiter = createRateLimiter(120, 60_000);
+
+  app.post('/api/forensic-reports/validate/:investigationId', reportWriteLimiter, async (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    try {
+      const result = await runPythonJsonCli('database.report_cli', 'validate', {
+        investigation_id: req.params.investigationId,
+        selected_sections: Array.isArray(body.selected_sections) ? body.selected_sections : undefined,
+      });
+      res.status(result.statusCode).json(result.body);
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to validate forensic report data',
+      });
+    }
+  });
+
+  app.post('/api/forensic-reports/preview/:investigationId', reportWriteLimiter, async (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    try {
+      const result = await runPythonJsonCli('database.report_cli', 'preview', {
+        investigation_id: req.params.investigationId,
+        report_title: typeof body.report_title === 'string' ? body.report_title : undefined,
+        selected_sections: Array.isArray(body.selected_sections) ? body.selected_sections : undefined,
+        generated_by: typeof body.generated_by === 'string' && body.generated_by.trim() ? body.generated_by.trim() : 'Lead Investigator',
+      });
+      res.status(result.statusCode).json(result.body);
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to preview forensic report',
+      });
+    }
+  });
+
+  app.post('/api/forensic-reports/generate/:investigationId', reportWriteLimiter, async (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    try {
+      const result = await runPythonJsonCli('database.report_cli', 'generate', {
+        investigation_id: req.params.investigationId,
+        report_title: typeof body.report_title === 'string' ? body.report_title : undefined,
+        selected_sections: Array.isArray(body.selected_sections) ? body.selected_sections : undefined,
+        export_formats: Array.isArray(body.export_formats) ? body.export_formats : undefined,
+        csv_sections: Array.isArray(body.csv_sections) ? body.csv_sections : undefined,
+        generated_by: typeof body.generated_by === 'string' && body.generated_by.trim() ? body.generated_by.trim() : 'Lead Investigator',
+      });
+      res.status(result.statusCode).json(result.body);
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to generate forensic report',
+      });
+    }
+  });
+
+  app.get('/api/forensic-reports/details/:reportId', reportReadLimiter, async (req, res) => {
+    try {
+      const result = await runPythonJsonCli('database.report_cli', 'details', {
+        report_id: req.params.reportId,
+        investigation_id:
+          typeof req.query.investigation_id === 'string' && req.query.investigation_id.trim()
+            ? req.query.investigation_id.trim()
+            : undefined,
+      });
+      res.status(result.statusCode).json(result.body);
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to load forensic report details',
+      });
+    }
+  });
+
+  async function handleReportDownload(
+    req: express.Request,
+    res: express.Response,
+    exportFormat: 'pdf' | 'html' | 'csv',
+    csvSection = ''
+  ): Promise<void> {
+    try {
+      const result = await runPythonJsonCli('database.report_cli', 'download-info', {
+        report_id: req.params.reportId,
+        export_format: exportFormat,
+        csv_section: csvSection,
+        investigation_id:
+          typeof req.query.investigation_id === 'string' && req.query.investigation_id.trim()
+            ? req.query.investigation_id.trim()
+            : undefined,
+      });
+      if (result.statusCode !== 200) {
+        res.status(result.statusCode).json(result.body);
+        return;
+      }
+      const rawTargetPath = String(result.body.resolved_path || '');
+      const filename = String(result.body.safe_filename || `report.${exportFormat}`).replace(/["\r\n\\\/]/g, '_');
+      const mimeType = String(result.body.mime_type || 'application/octet-stream');
+
+      if (!rawTargetPath || !fs.existsSync(rawTargetPath) || !fs.existsSync(REPORTS_ROOT)) {
+        res.status(403).json({ error: 'Report file outside confined storage or unavailable.' });
+        return;
+      }
+      const realReportsRoot = fs.realpathSync.native ? fs.realpathSync.native(REPORTS_ROOT) : fs.realpathSync(REPORTS_ROOT);
+      const targetPath = fs.realpathSync.native ? fs.realpathSync.native(rawTargetPath) : fs.realpathSync(rawTargetPath);
+      const normalizedRoot = process.platform === 'win32' ? realReportsRoot.toLowerCase() : realReportsRoot;
+      const normalizedTarget = process.platform === 'win32' ? targetPath.toLowerCase() : targetPath;
+      if (!normalizedTarget.startsWith(normalizedRoot + path.sep)) {
+        res.status(403).json({ error: 'Report file outside confined storage or unavailable.' });
+        return;
+      }
+      res.setHeader('Content-Type', mimeType);
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-Report-SHA256', String(result.body.sha256_hash || ''));
+      fs.createReadStream(targetPath).pipe(res);
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to download forensic report',
+      });
+    }
+  }
+
+  app.get('/api/forensic-reports/download/:reportId/pdf', reportReadLimiter, async (req, res) => {
+    await handleReportDownload(req, res, 'pdf');
+  });
+
+  app.get('/api/forensic-reports/download/:reportId/html', reportReadLimiter, async (req, res) => {
+    await handleReportDownload(req, res, 'html');
+  });
+
+  app.get('/api/forensic-reports/download/:reportId/csv/:section', reportReadLimiter, async (req, res) => {
+    await handleReportDownload(req, res, 'csv', req.params.section);
+  });
+
+  app.get('/api/forensic-reports/verify/:reportId', reportReadLimiter, async (req, res) => {
+    try {
+      const result = await runPythonJsonCli('database.report_cli', 'verify', {
+        report_id: req.params.reportId,
+        investigation_id:
+          typeof req.query.investigation_id === 'string' && req.query.investigation_id.trim()
+            ? req.query.investigation_id.trim()
+            : undefined,
+        verified_by:
+          typeof req.query.verified_by === 'string' && req.query.verified_by.trim()
+            ? req.query.verified_by.trim()
+            : 'Lead Investigator',
+      });
+      res.status(result.statusCode).json(result.body);
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to verify report integrity',
+      });
+    }
+  });
+
+  app.post('/api/forensic-reports/review/:reportId', reportWriteLimiter, async (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    try {
+      const result = await runPythonJsonCli('database.report_cli', 'review', {
+        report_id: req.params.reportId,
+        investigation_id:
+          typeof body.investigation_id === 'string' && body.investigation_id.trim()
+            ? body.investigation_id.trim()
+            : undefined,
+        review_status: typeof body.review_status === 'string' ? body.review_status : '',
+        reviewer_name:
+          typeof body.reviewer_name === 'string' && body.reviewer_name.trim()
+            ? body.reviewer_name.trim()
+            : 'Lead Investigator',
+        rationale: typeof body.rationale === 'string' ? body.rationale : '',
+        accepted_findings: Array.isArray(body.accepted_findings) ? body.accepted_findings : [],
+        rejected_findings: Array.isArray(body.rejected_findings) ? body.rejected_findings : [],
+        inconclusive_findings: Array.isArray(body.inconclusive_findings) ? body.inconclusive_findings : [],
+      });
+      res.status(result.statusCode).json(result.body);
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to record forensic report review',
+      });
+    }
+  });
+
+  app.get('/api/forensic-reports/:investigationId', reportReadLimiter, async (req, res) => {
+    try {
+      const result = await runPythonJsonCli('database.report_cli', 'list', {
+        investigation_id: req.params.investigationId,
+      });
+      res.status(result.statusCode).json(result.body);
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to list forensic reports',
+      });
+    }
+  });
+
+  // Phase 13/14: Read-only Experimental Validation & Research Benchmark API
+  app.get('/api/experimental-validation/results', reportReadLimiter, (_req, res) => {
+    try {
+      if (!fs.existsSync(SYNTHETIC_RESULTS_PATH)) {
+        res.status(404).json({ error: 'Experimental validation results not found.' });
+        return;
+      }
+      const raw = fs.readFileSync(SYNTHETIC_RESULTS_PATH, 'utf-8');
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.status(200).send(raw);
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to load experimental validation results',
+      });
+    }
+  });
+
+  app.get('/api/experimental-validation/figures/:filename', reportReadLimiter, (req, res) => {
+    try {
+      const cleanName = path.basename(String(req.params.filename || ''));
+      if (!cleanName || !cleanName.endsWith('.png') || cleanName.includes('..')) {
+        res.status(400).json({ error: 'Invalid figure filename.' });
+        return;
+      }
+      const candidate = path.resolve(FIGURES_ROOT, cleanName);
+      if (!fs.existsSync(FIGURES_ROOT) || !fs.existsSync(candidate)) {
+        res.status(404).json({ error: 'Figure not found.' });
+        return;
+      }
+      const realRoot = fs.realpathSync.native ? fs.realpathSync.native(FIGURES_ROOT) : fs.realpathSync(FIGURES_ROOT);
+      const realFile = fs.realpathSync.native ? fs.realpathSync.native(candidate) : fs.realpathSync(candidate);
+      const normRoot = process.platform === 'win32' ? realRoot.toLowerCase() : realRoot;
+      const normFile = process.platform === 'win32' ? realFile.toLowerCase() : realFile;
+      if (!normFile.startsWith(normRoot + path.sep)) {
+        res.status(403).json({ error: 'Figure path outside confined directory.' });
+        return;
+      }
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      fs.createReadStream(realFile).pipe(res);
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to serve research figure',
       });
     }
   });

@@ -25,7 +25,10 @@ ETA-Forensics is a research-oriented digital forensics platform designed to help
 - **Phase 9 (Complete):** Safe v8→v9 SQLite migration (`timeline_snapshots`, `timeline_events_cache` — 34 tables + 8 indexed timeline lookup keys), Temporal Uncertainty & Piecewise Clock Projection (`timeline_uncertainty.py`), Parameterized Filter & Formula-Safe CSV Export (`timeline_filters.py`), 10-Part Forensic Timeline Explainer (`timeline_explainer.py`), Identifier-First Event Correlator (`timeline_correlator.py`), Unified Chronological Timeline Builder (`timeline_builder.py`), cached `TimelineRepository` (`database/timeline_repository.py`) + `database/timeline_cli.py` + 7 Express API routes (`/api/timeline/*`), Interactive React & Streamlit Forensic Timeline workbenches (`src/components/ForensicTimelineView.tsx`, `modules/forensic_timeline.py`) with 5 timeline modes, zoom/pan SVG multi-track visualization, Phase 6 boundary & uncertainty overlays, separate Missing/Invalid Timestamp tray, 10-part inspector & CSV export, and Phase 9 automated test suite (`tests/test_phase9_timeline.py`).
 - **Phase 10 (Complete):** Safe v9→v10 SQLite migration (`knowledge_categories`, `knowledge_documents`, `knowledge_chunks`, `knowledge_index_runs`, `knowledge_conversations`, `knowledge_messages`, `knowledge_retrieval_logs` — 41 tables + 15 seeded forensic domains), Complete Grounded RAG Package (`forensic_engine/rag/`: multi-format PDF/DOCX/TXT/MD/HTML loader with magic-byte/ZIP-bomb/XXE/zip-slip/script-stripping security & `0o444` read-only storage, text processor & prompt-injection detector, section/sentence-aware chunker, local Sentence-Transformers + deterministic `local_semantic_forensic_384` embedding engine with cache, FAISS + SHA-256-enveloped JSON `pure_python_cosine_v1` vector store with zero `pickle`, hybrid semantic+lexical retriever with reliability-tier ranking & deduplication, conflict-detecting context builder with `<UNTRUSTED_RETRIEVED_SOURCE>` isolation, anti-hallucination citation validator, local retrieval-only default + opt-in server-side `@google/genai` `gemini-helium` synthesis with strict privacy guardrails), `KnowledgeRepository` (`database/knowledge_repository.py`) + `database/knowledge_cli.py` + Express `/api/knowledge/*` endpoints with per-IP rate limiting, React & Streamlit Forensic Knowledge Assistant workbenches (`src/components/ForensicKnowledgeView.tsx`, `modules/forensic_knowledge.py`), and Phase 10 automated test suite (`tests/test_phase10_rag.py`).
 - **Phase 11 (Complete):** Safe v10→v11 SQLite migration (`ai_investigation_sessions`, `ai_investigation_explanations`, `ai_investigation_messages`, `ai_evidence_relationships`, `ai_investigation_summaries`, `ai_recommendations` — 47 tables + 8 composite indexes), Explainable Investigation-Aware AI Package (`forensic_engine/ai_investigation/`: 16-category `query_classifier.py`, strict `PRAGMA query_only = ON` zero-path-exposure `context_builder.py`, identifier-first duplicate-suppressing `evidence_correlator.py`, advisory non-probability `ml_interpreter.py`, `evidence_gap_analyzer.py`, 10-part `investigation_explainer.py` + temporal interpretation, evidence-grounded `summary_generator.py`, mandatory 8-part `response_generator.py` with anti-hallucination citation/record-ID/overclaim validation & `<UNTRUSTED_EVIDENCE_DATA>` XML isolation, investigation-locked `assistant_conversation.py`), `InvestigationAIRepository` (`database/investigation_ai_repository.py`) + `database/investigation_ai_cli.py` + 9 rate-limited Express `/api/investigation-ai/*` routes with dual-consent external Gemini gate (`allow_external_ai=true` AND `authorize_external_ai_for_case=true`), 8-section React & Streamlit workbenches (`src/components/InvestigationAIView.tsx`, `modules/investigation_ai.py`), and Phase 11 automated test suite (`tests/test_phase11_investigation_ai.py`).
-- **Phases 12–15 (Upcoming):** ReportLab PDF/CSV/JSON forensic reporting, synthetic datasets & experimental validation, UI/UX polish, and final academic documentation.
+- **Phase 12 (Complete):** Safe v11→v12 SQLite migration (`forensic_reports`, `forensic_report_sections`, `forensic_report_generations`, `forensic_report_integrity`, `forensic_report_reviews`, `forensic_report_exports` — 53 tables), modular `reporting/` engine (`report_data_collector.py` with `PRAGMA query_only=ON` & zero path/cookie-secret exposure, `report_validator.py`, `report_generator.py`, `report_exporter.py` with ReportLab PDF, safe HTML template & formula-safe 7-section CSV exports, `report_integrity.py` with SHA-256 verification & tamper detection), `ReportRepository` (`database/report_repository.py`) + `database/report_cli.py` + 10 Express `/api/forensic-reports/*` routes, React (`src/components/ForensicReportWorkbench.tsx`) & Streamlit (`modules/forensic_reports.py`) workbenches, and Phase 12 automated test suite (`tests/test_phase12_forensic_reports.py`).
+- **Phase 13 (Complete):** Reproducible synthetic forensic datasets & SHA-256 manifest (`forensic_engine/synthetic_datasets.py`, `data/synthetic/`), unified experimental benchmark runner (`forensic_engine/experimental_validation.py`) across Time Anchors/Offsets, NTFS Rules, Isolation Forest ML (`scikit-learn`), Timeline Scalability (250–1,500 events), and Phase 12 Report Generation, 5 research visualizations (`forensic_engine/research_charts.py`, `docs/figures/*.png`), experimental report (`docs/PHASE_13_EXPERIMENTAL_VALIDATION.md`), and Phase 13 automated tests (`tests/test_phase13_validation.py`).
+- **Phase 14 (Complete):** Professional UI/UX refinement across React & Streamlit: reusable design system (`src/components/ui/`), dark/light theme tokens (`src/index.css`), grouped 5-section sidebar & mobile drawer (`AppSidebar.tsx`, `AppHeader.tsx`), `React.lazy` code splitting, Experimental Validation & Benchmark Results views (`ExperimentalValidationView.tsx`, `modules/experimental_validation.py`), and accessibility/responsive validation docs (`docs/PHASE_14_UI_UX_REFINEMENT.md`).
+- **Phase 15 (Complete):** Final academic documentation (`docs/FINAL_PROJECT_DOCUMENTATION.md`), user manual (`docs/USER_MANUAL.md`), installation & deployment guide (`docs/INSTALLATION_AND_DEPLOYMENT.md`), complete API reference (`docs/COMPLETE_API_REFERENCE.md`), academic research paper draft (`docs/RESEARCH_PAPER_DRAFT.md`), 15-slide presentation content (`docs/FINAL_PRESENTATION_CONTENT.md`), 10–15 minute live demonstration guide (`docs/FINAL_DEMONSTRATION_GUIDE.md`), 65-question viva bank (`docs/VIVA_QUESTION_BANK.md`), repository audit, and final verification (`117/117` tests passing).
 
 ---
 
@@ -40,7 +43,7 @@ ETA-Forensics/
 ├── config/
 │   └── settings.py             # Typed configuration, case & evidence types, integrity rules
 ├── database/
-│   ├── db.py                   # SQLite connection manager, safe v11 migrations (47 tables)
+│   ├── db.py                   # SQLite connection manager, safe v12 migrations (53 tables)
 │   ├── models.py               # Domain dataclasses, enums, NTFS/ML/Timeline/RAG/AI catalogs
 │   ├── repository.py           # Transactional Investigation CRUD, search, filters & audit logs
 │   ├── evidence_repository.py  # Evidence custody, duplicate detection & verification history
@@ -155,8 +158,21 @@ ETA-Forensics/
 │   ├── test_phase8_ml_analysis.py
 │   ├── test_phase9_timeline.py
 │   ├── test_phase10_rag.py
-│   └── test_phase11_investigation_ai.py
+│   ├── test_phase11_investigation_ai.py
+│   ├── test_phase12_forensic_reports.py
+│   └── test_phase13_validation.py
 └── docs/
+    ├── FINAL_PROJECT_DOCUMENTATION.md
+    ├── USER_MANUAL.md
+    ├── INSTALLATION_AND_DEPLOYMENT.md
+    ├── COMPLETE_API_REFERENCE.md
+    ├── RESEARCH_PAPER_DRAFT.md
+    ├── FINAL_PRESENTATION_CONTENT.md
+    ├── FINAL_DEMONSTRATION_GUIDE.md
+    ├── VIVA_QUESTION_BANK.md
+    ├── PHASE_12_FORENSIC_REPORT_GENERATION.md
+    ├── PHASE_13_EXPERIMENTAL_VALIDATION.md
+    ├── PHASE_14_UI_UX_REFINEMENT.md
     ├── SYSTEM_ARCHITECTURE.md
     ├── MODULE_DOCUMENTATION.md
     ├── TEST_REPORT.md
@@ -197,6 +213,17 @@ python3 -m unittest discover -s tests -v
 # 6. Launch the Streamlit application
 streamlit run app.py
 ```
+
+---
+
+## Testing Results & Research Limitations
+
+- **Automated Test Suite:** `117 / 117` unit tests passing across Phases 1–13 (`python -m unittest discover -s tests -q`).
+- **Build & Type Checks:** `tsc --noEmit` (0 errors) and `vite build` (`dist/` production bundle) passing.
+- **Research Limitations:**
+  - All Phase 13 benchmarks use controlled synthetic datasets (`CONTROLLED_SYNTHETIC_BENCHMARK_ONLY`) and do not establish real-world forensic accuracy on live disk images.
+  - NTFS `$MFT`, `$UsnJrnl`, and `$LogFile` modules ingest derived CSV exports (`raw_binary_*_parsed=False`) rather than raw binary structures.
+  - Automated indicators, ML anomaly scores, and AI explanations are advisory technical aids requiring qualified human investigator review.
 
 ---
 

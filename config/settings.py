@@ -72,8 +72,8 @@ class AppSettings:
         "An Explainable AI-Assisted Framework for Automated Time-Anchor "
         "Identification and Temporal Anomaly Analysis in Digital Forensics"
     )
-    app_version: str = "0.11.0-phase11"
-    schema_version: int = 11
+    app_version: str = "0.12.0-phase12"
+    schema_version: int = 12
 
     case_types: Tuple[str, ...] = (
         "General Digital Forensics",
@@ -102,6 +102,9 @@ class AppSettings:
     )
     rag_index_dir: Path = field(
         default_factory=lambda: _resolve_path("ETA_RAG_INDEX_DIR", "data/processed/rag_index")
+    )
+    reports_dir: Path = field(
+        default_factory=lambda: _resolve_path("ETA_REPORTS_DIR", "data/reports")
     )
 
     # Evidence ingestion & integrity constraints
@@ -162,6 +165,8 @@ class AppSettings:
         "AI Knowledge Assistant",
         "Investigation AI Assistant",
         "Investigation Reports",
+        "Experimental Validation",
+        "Benchmark Results",
         "Settings and Documentation",
     )
 
@@ -188,6 +193,7 @@ class AppSettings:
             self.processed_dir,
             self.ml_models_dir,
             self.rag_index_dir,
+            self.reports_dir,
             self.synthetic_dir,
             self.knowledge_base_dir,
             self.knowledge_docs_dir,

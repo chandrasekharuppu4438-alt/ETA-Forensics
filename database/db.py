@@ -89,6 +89,12 @@ EXPECTED_TABLES: Tuple[str, ...] = (
     "ai_evidence_relationships",
     "ai_investigation_summaries",
     "ai_recommendations",
+    "forensic_reports",
+    "forensic_report_sections",
+    "forensic_report_generations",
+    "forensic_report_integrity",
+    "forensic_report_reviews",
+    "forensic_report_exports",
     "clock_offsets",
     "ntfs_findings",
     "ml_anomalies",
@@ -1173,6 +1179,119 @@ CREATE TABLE IF NOT EXISTS reports (
     FOREIGN KEY (investigation_id) REFERENCES investigations(investigation_id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS forensic_reports (
+    report_id TEXT PRIMARY KEY,
+    investigation_id TEXT NOT NULL,
+    version_number INTEGER NOT NULL CHECK (version_number >= 1),
+    report_title TEXT NOT NULL,
+    report_status TEXT NOT NULL DEFAULT 'generated'
+        CHECK (report_status IN ('draft', 'generated', 'verified', 'under_review', 'reviewed', 'tampered', 'failed')),
+    primary_format TEXT NOT NULL DEFAULT 'pdf' CHECK (primary_format IN ('pdf', 'html', 'csv')),
+    selected_sections_json TEXT NOT NULL DEFAULT '[]',
+    missing_sections_json TEXT NOT NULL DEFAULT '[]',
+    warnings_json TEXT NOT NULL DEFAULT '[]',
+    validation_summary_json TEXT NOT NULL DEFAULT '{}',
+    source_record_refs_json TEXT NOT NULL DEFAULT '{}',
+    report_payload_json TEXT NOT NULL DEFAULT '{}',
+    sha256_hash TEXT NOT NULL DEFAULT '',
+    review_status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (review_status IN ('pending', 'accepted', 'rejected', 'inconclusive', 'needs_corroboration')),
+    generated_by TEXT NOT NULL DEFAULT 'investigator',
+    generated_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (investigation_id) REFERENCES investigations(investigation_id) ON DELETE CASCADE,
+    UNIQUE (investigation_id, version_number)
+);
+
+CREATE TABLE IF NOT EXISTS forensic_report_sections (
+    section_record_id TEXT PRIMARY KEY,
+    report_id TEXT NOT NULL,
+    investigation_id TEXT NOT NULL,
+    section_key TEXT NOT NULL,
+    section_title TEXT NOT NULL,
+    section_order INTEGER NOT NULL DEFAULT 1,
+    is_included INTEGER NOT NULL DEFAULT 1 CHECK (is_included IN (0, 1)),
+    availability_status TEXT NOT NULL DEFAULT 'available'
+        CHECK (availability_status IN ('available', 'partial', 'missing', 'not_verified')),
+    record_count INTEGER NOT NULL DEFAULT 0,
+    warnings_json TEXT NOT NULL DEFAULT '[]',
+    content_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (report_id) REFERENCES forensic_reports(report_id) ON DELETE CASCADE,
+    FOREIGN KEY (investigation_id) REFERENCES investigations(investigation_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS forensic_report_generations (
+    generation_id TEXT PRIMARY KEY,
+    report_id TEXT NOT NULL,
+    investigation_id TEXT NOT NULL,
+    version_number INTEGER NOT NULL CHECK (version_number >= 1),
+    requested_formats_json TEXT NOT NULL DEFAULT '[]',
+    generation_status TEXT NOT NULL DEFAULT 'completed'
+        CHECK (generation_status IN ('started', 'completed', 'failed')),
+    validation_status TEXT NOT NULL DEFAULT 'passed'
+        CHECK (validation_status IN ('passed', 'passed_with_warnings', 'failed')),
+    error_message TEXT NOT NULL DEFAULT '',
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    generated_by TEXT NOT NULL DEFAULT 'investigator',
+    started_at TEXT NOT NULL,
+    completed_at TEXT NOT NULL,
+    FOREIGN KEY (report_id) REFERENCES forensic_reports(report_id) ON DELETE CASCADE,
+    FOREIGN KEY (investigation_id) REFERENCES investigations(investigation_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS forensic_report_integrity (
+    integrity_id TEXT PRIMARY KEY,
+    report_id TEXT NOT NULL,
+    investigation_id TEXT NOT NULL,
+    export_id TEXT NOT NULL DEFAULT '',
+    export_format TEXT NOT NULL CHECK (export_format IN ('pdf', 'html', 'csv')),
+    expected_sha256 TEXT NOT NULL,
+    observed_sha256 TEXT NOT NULL DEFAULT '',
+    verification_status TEXT NOT NULL DEFAULT 'NOT VERIFIED'
+        CHECK (verification_status IN ('PASS', 'FAIL', 'MISSING', 'NOT VERIFIED')),
+    tamper_detected INTEGER NOT NULL DEFAULT 0 CHECK (tamper_detected IN (0, 1)),
+    verified_by TEXT NOT NULL DEFAULT 'system',
+    verified_at TEXT NOT NULL,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    FOREIGN KEY (report_id) REFERENCES forensic_reports(report_id) ON DELETE CASCADE,
+    FOREIGN KEY (investigation_id) REFERENCES investigations(investigation_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS forensic_report_reviews (
+    review_id TEXT PRIMARY KEY,
+    report_id TEXT NOT NULL,
+    investigation_id TEXT NOT NULL,
+    review_status TEXT NOT NULL
+        CHECK (review_status IN ('pending', 'accepted', 'rejected', 'inconclusive', 'needs_corroboration')),
+    reviewer_name TEXT NOT NULL,
+    rationale TEXT NOT NULL DEFAULT '',
+    accepted_findings_json TEXT NOT NULL DEFAULT '[]',
+    rejected_findings_json TEXT NOT NULL DEFAULT '[]',
+    inconclusive_findings_json TEXT NOT NULL DEFAULT '[]',
+    reviewed_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (report_id) REFERENCES forensic_reports(report_id) ON DELETE CASCADE,
+    FOREIGN KEY (investigation_id) REFERENCES investigations(investigation_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS forensic_report_exports (
+    export_id TEXT PRIMARY KEY,
+    report_id TEXT NOT NULL,
+    investigation_id TEXT NOT NULL,
+    export_format TEXT NOT NULL CHECK (export_format IN ('pdf', 'html', 'csv')),
+    csv_section TEXT NOT NULL DEFAULT '',
+    safe_filename TEXT NOT NULL,
+    relative_storage_key TEXT NOT NULL,
+    file_size_bytes INTEGER NOT NULL DEFAULT 0 CHECK (file_size_bytes >= 0),
+    sha256_hash TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    created_by TEXT NOT NULL DEFAULT 'investigator',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (report_id) REFERENCES forensic_reports(report_id) ON DELETE CASCADE,
+    FOREIGN KEY (investigation_id) REFERENCES investigations(investigation_id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS audit_logs (
     log_id INTEGER PRIMARY KEY AUTOINCREMENT,
     investigation_id TEXT,
@@ -1200,7 +1319,7 @@ CREATE INDEX IF NOT EXISTS idx_audit_investigation ON audit_logs(investigation_i
 class DatabaseManager:
     """Manages SQLite connections, safe schema migrations, and forensic queries."""
 
-    def __init__(self, db_path: Path, schema_version: int = 11) -> None:
+    def __init__(self, db_path: Path, schema_version: int = 12) -> None:
         self.db_path = Path(db_path)
         self.schema_version = schema_version
 
@@ -1585,6 +1704,30 @@ class DatabaseManager:
             "CREATE INDEX IF NOT EXISTS idx_ai_rec_inv_prio ON ai_recommendations(investigation_id, priority, status)"
         )
 
+    def _apply_safe_v12_migrations(self, conn: sqlite3.Connection) -> None:
+        """Safely ensures Phase 12 Automated Forensic Report Generation tables and indexes."""
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_fr_inv_ver ON forensic_reports(investigation_id, version_number DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_fr_inv_status ON forensic_reports(investigation_id, report_status, generated_at DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_frs_rep_ord ON forensic_report_sections(report_id, section_order)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_frg_rep_time ON forensic_report_generations(report_id, completed_at DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_fri_rep_time ON forensic_report_integrity(report_id, verified_at DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_frr_rep_time ON forensic_report_reviews(report_id, reviewed_at DESC)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_fre_rep_fmt ON forensic_report_exports(report_id, export_format, csv_section)"
+        )
+
     def initialize(self) -> Dict[str, Any]:
         """Creates core tables, runs safe migrations idempotently, and tracks schema version."""
         with self.connect() as conn:
@@ -1599,6 +1742,7 @@ class DatabaseManager:
             self._apply_safe_v9_migrations(conn)
             self._apply_safe_v10_migrations(conn)
             self._apply_safe_v11_migrations(conn)
+            self._apply_safe_v12_migrations(conn)
 
             existing = conn.execute(
                 "SELECT version FROM schema_migrations WHERE version = ?",
@@ -1640,10 +1784,16 @@ class DatabaseManager:
                         "chunking, indexing, citations, and isolated conversation schema"
                     )
                     action = "schema_migrated_v10"
-                else:
+                elif self.schema_version == 11:
                     desc = (
                         "Phase 11 Explainable AI-Assisted Digital Forensic Investigation sessions, "
                         "messages, explanations, evidence relationships, summaries, and recommendations schema"
+                    )
+                    action = "schema_migrated_v11"
+                else:
+                    desc = (
+                        "Phase 12 Automated Forensic Report Generation, versioned exports, "
+                        "SHA-256 integrity verification, and investigator review schema"
                     )
                     action = f"schema_migrated_v{self.schema_version}"
                 conn.execute(
@@ -1857,7 +2007,10 @@ class DatabaseManager:
                     "ai_investigation_sessions": _count("SELECT COUNT(*) FROM ai_investigation_sessions"),
                     "ai_investigation_explanations": _count("SELECT COUNT(*) FROM ai_investigation_explanations"),
                     "ai_recommendations": _count("SELECT COUNT(*) FROM ai_recommendations"),
-                    "generated_reports": _count("SELECT COUNT(*) FROM reports"),
+                    "generated_reports": (
+                        _count("SELECT COUNT(*) FROM reports")
+                        + _count("SELECT COUNT(*) FROM forensic_reports")
+                    ),
                     "audit_log_entries": _count("SELECT COUNT(*) FROM audit_logs"),
                 },
                 "status_breakdown": status_breakdown,

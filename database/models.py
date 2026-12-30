@@ -2443,6 +2443,95 @@ class AIRecommendationRecord:
         }
 
 
+# ---------------------------------------------------------------------------
+# Phase 12: Automated Forensic Report Generation
+# ---------------------------------------------------------------------------
+
+
+class ReportNotFoundError(ForensicDatabaseError):
+    """Raised when a requested forensic report or export does not exist."""
+
+
+class ReportSecurityError(ForensicDatabaseError):
+    """Raised when a report path, filename, or cross-case check fails security validation."""
+
+
+REPORT_DISCLAIMER_TEXT: str = (
+    "This report is an investigative technical aid. Automated findings and statistical anomalies "
+    "do not independently establish intentional manipulation, criminal conduct, or legal proof. "
+    "Final conclusions require qualified human investigator review and appropriate corroboration."
+)
+
+VALID_REPORT_FORMATS: Tuple[str, ...] = ("pdf", "html", "csv")
+
+VALID_REPORT_STATUSES: Tuple[str, ...] = (
+    "draft",
+    "generated",
+    "verified",
+    "under_review",
+    "reviewed",
+    "tampered",
+    "failed",
+)
+
+VALID_REPORT_REVIEW_STATUSES: Tuple[str, ...] = (
+    "pending",
+    "accepted",
+    "rejected",
+    "inconclusive",
+    "needs_corroboration",
+)
+
+VALID_CSV_EXPORT_SECTIONS: Tuple[str, ...] = (
+    "evidence_inventory",
+    "timeline_events",
+    "time_anchors",
+    "clock_offsets",
+    "ntfs_findings",
+    "ml_anomalies",
+    "investigator_reviews",
+)
+
+REPORT_SECTION_ORDER: Tuple[str, ...] = (
+    "cover_page",
+    "executive_summary",
+    "investigation_details",
+    "evidence_inventory",
+    "artifact_extraction",
+    "time_anchor_analysis",
+    "clock_offset_analysis",
+    "ntfs_timestamp_analysis",
+    "ml_anomaly_analysis",
+    "timeline_reconstruction",
+    "rag_knowledge_references",
+    "explainable_ai_findings",
+    "evidence_gaps_recommendations",
+    "limitations_disclaimers",
+    "investigator_review",
+    "appendices",
+)
+
+REPORT_SECTION_LABELS: Dict[str, str] = {
+    "cover_page": "1. Cover Page",
+    "executive_summary": "2. Executive Summary",
+    "investigation_details": "3. Investigation Details",
+    "evidence_inventory": "4. Evidence Inventory and Chain of Custody",
+    "artifact_extraction": "5. Artifact Extraction Results",
+    "time_anchor_analysis": "6. Time Anchor Analysis",
+    "clock_offset_analysis": "7. Clock Offset and Temporal Boundary Analysis",
+    "ntfs_timestamp_analysis": "8. NTFS Timestamp Analysis",
+    "ml_anomaly_analysis": "9. Machine Learning Anomaly Analysis",
+    "timeline_reconstruction": "10. Timeline and Event Reconstruction",
+    "rag_knowledge_references": "11. RAG Knowledge References",
+    "explainable_ai_findings": "12. Explainable AI Investigation Findings",
+    "evidence_gaps_recommendations": "13. Evidence Gaps and Recommendations",
+    "limitations_disclaimers": "14. Limitations and Disclaimers",
+    "investigator_review": "15. Investigator Review",
+    "appendices": "16. Appendices",
+}
+
+
+
 
 
 

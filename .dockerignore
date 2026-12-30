@@ -1,0 +1,12 @@
+node_modules
+dist
+.git
+.venv
+venv
+__pycache__
+*.pyc
+.env
+data/eta_forensics.db
+data/eta_forensics.db-*
+data/uploads/*
+data/reports/*
