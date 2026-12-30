@@ -1,9 +1,12 @@
-import { FolderOpen, Menu, Moon, RefreshCw, Sun } from 'lucide-react';
+import { FolderOpen, LogOut, Menu, Moon, RefreshCw, Sun, User } from 'lucide-react';
+import type { AuthenticatedUser } from '../../lib/firebase';
 
 interface AppHeaderProps {
   groupLabel: string;
   pageTitle: string;
   activeCaseLabel?: string;
+  currentUser?: AuthenticatedUser | null;
+  onSignOut?: () => void;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   onOpenMobileMenu: () => void;
@@ -15,6 +18,8 @@ export default function AppHeader({
   groupLabel,
   pageTitle,
   activeCaseLabel,
+  currentUser,
+  onSignOut,
   theme,
   onToggleTheme,
   onOpenMobileMenu,
@@ -74,6 +79,35 @@ export default function AppHeader({
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           <span className="hidden sm:inline">Refresh Metrics</span>
         </button>
+
+        {currentUser && (
+          <div className="flex items-center gap-2 pl-2 border-l border-slate-800">
+            <div className="hidden md:flex items-center gap-1.5 text-xs text-slate-300 max-w-[160px] truncate">
+              {currentUser.photoURL ? (
+                <img
+                  src={currentUser.photoURL}
+                  alt={currentUser.displayName}
+                  className="h-5 w-5 rounded-full object-cover"
+                />
+              ) : (
+                <User className="h-3.5 w-3.5 text-blue-400 shrink-0" aria-hidden="true" />
+              )}
+              <span className="truncate">{currentUser.displayName}</span>
+            </div>
+            {onSignOut && (
+              <button
+                type="button"
+                onClick={onSignOut}
+                title="Sign out"
+                aria-label="Sign out"
+                className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800/80 px-2.5 py-2 text-xs text-slate-200 hover:bg-slate-700"
+              >
+                <LogOut className="h-3.5 w-3.5 text-slate-300" aria-hidden="true" />
+                <span className="hidden sm:inline">Sign Out</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </header>
   );

@@ -26,6 +26,8 @@ import MetricCard from './components/ui/MetricCard';
 import PageHeader from './components/ui/PageHeader';
 import StatusBadge from './components/ui/StatusBadge';
 import { ErrorState, LoadingState } from './components/ui/StateBlocks';
+import LoginPage from './components/LoginPage';
+import { signOutUser, subscribeToAuthState, type AuthenticatedUser } from './lib/firebase';
 
 const ArtifactExtractionView = lazy(() => import('./components/ArtifactExtractionView'));
 const EvidenceUploadView = lazy(() => import('./components/EvidenceUploadView'));
@@ -174,6 +176,16 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [currentUser, setCurrentUser] = useState<AuthenticatedUser | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+
+  useEffect(() => {
+    const unsub = subscribeToAuthState((user) => {
+      setCurrentUser(user);
+      setAuthReady(true);
+    });
+    return unsub;
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -224,6 +236,18 @@ export default function App() {
 
   const integrityFailures = statusData?.counts.integrity_failures ?? 0;
 
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#0A1120] flex items-center justify-center p-6">
+        <LoadingState message="Verifying investigator session..." />
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return <LoginPage onAuthenticated={(user) => setCurrentUser(user)} />;
+  }
+
   return (
     <div className="eta-shell min-h-screen flex bg-[#0A1120] text-slate-100">
       <a href="#main-content" className="skip-link">
@@ -246,6 +270,11 @@ export default function App() {
           groupLabel={activeNav.group}
           pageTitle={activeNav.label}
           activeCaseLabel={activeCaseLabel}
+          currentUser={currentUser}
+          onSignOut={() => {
+            void signOutUser();
+            setCurrentUser(null);
+          }}
           theme={theme}
           onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
