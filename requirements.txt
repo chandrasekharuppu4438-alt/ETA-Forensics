@@ -24,6 +24,7 @@ PyMuPDF>=1.24.9,<2.0.0
 
 # Visualization
 plotly>=5.23.0,<6.0.0
+matplotlib>=3.8,<4.0
 
 # Forensic Report Generation
 reportlab>=4.2.2,<5.0.0
