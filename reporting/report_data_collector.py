@@ -90,6 +90,128 @@ class ReportDataCollector:
         rows = conn.execute(f"PRAGMA table_info({table_name})").fetchall()
         return {str(r["name"]) for r in rows}
 
+    def _collect_from_mongo(
+        self,
+        inv_id: str,
+        timeline_limit: int = 500,
+    ) -> Dict[str, Any]:
+        """Strictly read-only, investigation-isolated report data collection from MongoDB."""
+        db = self.db_manager.db
+        inv_doc = db["investigations"].find_one({"investigation_id": inv_id}, {"_id": 0})
+        if inv_doc is None:
+            raise InvestigationNotFoundError(f"Investigation '{inv_id}' not found.")
+
+        investigation = {
+            "investigation_id": str(inv_doc["investigation_id"]),
+            "case_title": sanitize_no_server_paths(inv_doc.get("case_title", "")),
+            "investigator_name": sanitize_no_server_paths(inv_doc.get("investigator_name", "")),
+            "investigator_id": str(inv_doc.get("investigator_id") or ""),
+            "case_description": sanitize_no_server_paths(
+                inv_doc.get("case_description") or inv_doc.get("description") or ""
+            ),
+            "case_type": str(inv_doc.get("case_type") or "General Digital Forensics"),
+            "investigation_status": str(
+                inv_doc.get("investigation_status") or inv_doc.get("status") or "open"
+            ),
+            "created_at": str(inv_doc.get("created_at", "")),
+            "updated_at": str(inv_doc.get("updated_at", "")),
+        }
+
+        scope = {"investigation_id": inv_id}
+        ev_docs = list(db["evidence_files"].find(scope, {"_id": 0}).sort("uploaded_at", 1))
+        verif_docs = list(db["evidence_verifications"].find(scope, {"_id": 0}).sort("verified_at", -1))
+        latest_verif_by_ev: Dict[str, Dict[str, Any]] = {}
+        for v in verif_docs:
+            eid = str(v.get("evidence_id", ""))
+            if eid and eid not in latest_verif_by_ev:
+                latest_verif_by_ev[eid] = v
+
+        evidence_inventory = []
+        for ev in ev_docs:
+            eid = str(ev.get("evidence_id", ""))
+            latest_v = latest_verif_by_ev.get(eid, {})
+            integrity_status = _map_integrity_status(
+                str(ev.get("verification_status") or ""),
+                latest_v.get("status"),
+            )
+            evidence_inventory.append(
+                {
+                    "evidence_id": eid,
+                    "investigation_id": inv_id,
+                    "original_filename": sanitize_no_server_paths(
+                        ev.get("original_filename") or ev.get("filename") or eid
+                    ),
+                    "artifact_type": str(
+                        ev.get("evidence_category") or ev.get("artifact_type") or ev.get("evidence_type") or ""
+                    ),
+                    "mime_type": str(ev.get("mime_type") or "application/octet-stream"),
+                    "file_size_bytes": int(ev.get("file_size_bytes") or ev.get("file_size") or 0),
+                    "sha256_hash": str(ev.get("sha256_hash") or ""),
+                    "is_read_only": bool(ev.get("is_read_only", 1)),
+                    "integrity_status": integrity_status,
+                    "last_verified_at": latest_v.get("verified_at") or ev.get("last_verified_at"),
+                    "uploaded_at": str(ev.get("uploaded_at") or ""),
+                    "notes": sanitize_no_server_paths(ev.get("notes") or ""),
+                }
+            )
+
+        total_extracted_events = db["forensic_events"].count_documents(scope)
+        missing_timestamp_events = db["forensic_events"].count_documents(
+            {
+                **scope,
+                "$or": [
+                    {"observed_timestamp_utc": None},
+                    {"observed_timestamp_utc": ""},
+                    {"timestamp_valid": 0},
+                ],
+            }
+        )
+        timeline_snapshots = list(
+            db["timeline_snapshots"].find(scope, {"_id": 0}).sort("created_at", -1).limit(1)
+        )
+
+        return {
+            "collected_at_utc": utc_now_iso(),
+            "investigation_id": inv_id,
+            "investigation": investigation,
+            "evidence_inventory": evidence_inventory,
+            "verifications": verif_docs,
+            "extraction_runs": list(db["extraction_runs"].find(scope, {"_id": 0}).sort("completed_at", -1)),
+            "event_counts_by_artifact": {},
+            "total_extracted_events": total_extracted_events,
+            "missing_timestamp_events": missing_timestamp_events,
+            "cookie_metadata_samples": [],
+            "time_anchors": list(db["time_anchors"].find(scope, {"_id": 0})),
+            "clock_offset_estimates": list(db["clock_offset_estimates"].find(scope, {"_id": 0})),
+            "temporal_runs": list(db["temporal_analysis_runs"].find(scope, {"_id": 0}).sort("created_at", -1)),
+            "temporal_windows": list(db["temporal_windows"].find(scope, {"_id": 0})),
+            "temporal_boundaries": list(db["temporal_boundaries"].find(scope, {"_id": 0})),
+            "temporal_anomalies": list(db["temporal_anomalies"].find(scope, {"_id": 0})),
+            "clock_model_segments": list(db["clock_model_segments"].find(scope, {"_id": 0})),
+            "ntfs_runs": list(db["ntfs_analysis_runs"].find(scope, {"_id": 0}).sort("created_at", -1)),
+            "ntfs_findings": list(db["ntfs_detection_findings"].find(scope, {"_id": 0})),
+            "ntfs_rule_results": list(db["ntfs_rule_results"].find(scope, {"_id": 0})),
+            "ntfs_correlations": list(db["ntfs_record_correlations"].find(scope, {"_id": 0})),
+            "ntfs_reviews": list(db["ntfs_investigator_reviews"].find(scope, {"_id": 0})),
+            "ml_runs": list(db["ml_analysis_runs"].find(scope, {"_id": 0}).sort("created_at", -1)),
+            "ml_models": list(db["ml_models"].find(scope, {"_id": 0})),
+            "ml_predictions": list(db["temporal_anomaly_predictions"].find(scope, {"_id": 0})),
+            "ml_explanations": list(db["ml_anomaly_explanations"].find(scope, {"_id": 0})),
+            "timeline_snapshot": timeline_snapshots[0] if timeline_snapshots else None,
+            "timeline_events": list(
+                db["timeline_events_cache"]
+                .find(scope, {"_id": 0})
+                .sort("observed_timestamp_utc", 1)
+                .limit(timeline_limit)
+            ),
+            "rag_references": [],
+            "ai_explanations": list(db["ai_investigation_explanations"].find(scope, {"_id": 0})),
+            "ai_summaries": list(db["ai_investigation_summaries"].find(scope, {"_id": 0})),
+            "ai_recommendations": list(db["ai_recommendations"].find(scope, {"_id": 0})),
+            "report_reviews": list(db["forensic_report_reviews"].find(scope, {"_id": 0}).sort("reviewed_at", -1)),
+            "disclaimer": REPORT_DISCLAIMER_TEXT,
+        }
+
     def collect(
         self,
         investigation_id: str,
@@ -98,6 +220,9 @@ class ReportDataCollector:
         inv_id = (investigation_id or "").strip()
         if not inv_id:
             raise ValidationError("investigation_id is required to collect report data.")
+
+        if getattr(self.db_manager, "backend_type", "sqlite") == "mongodb":
+            return self._collect_from_mongo(inv_id, timeline_limit=timeline_limit)
 
         conn = self._connect_readonly()
         try:

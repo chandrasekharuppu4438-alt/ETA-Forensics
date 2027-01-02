@@ -87,7 +87,11 @@ class AppSettings:
 
     project_root: Path = PROJECT_ROOT
     data_dir: Path = field(default_factory=lambda: _resolve_path("ETA_DATA_DIR", "data"))
+    # Database configuration (SQLite preserved as backup/migration source; MongoDB Atlas primary when configured)
     db_path: Path = field(default_factory=lambda: _resolve_path("ETA_DB_PATH", "data/eta_forensics.db"))
+    mongodb_uri: str = field(default_factory=lambda: os.getenv("MONGODB_URI", "").strip())
+    mongodb_database: str = field(default_factory=lambda: os.getenv("MONGODB_DATABASE", "eta_forensics").strip() or "eta_forensics")
+    db_backend: str = field(default_factory=lambda: os.getenv("ETA_DB_BACKEND", "auto").strip().lower() or "auto")
     upload_dir: Path = field(default_factory=lambda: _resolve_path("ETA_UPLOAD_DIR", "data/uploads"))
     processed_dir: Path = field(default_factory=lambda: _resolve_path("ETA_PROCESSED_DIR", "data/processed"))
     ml_models_dir: Path = field(
@@ -183,6 +187,27 @@ class AppSettings:
         """Returns True if GEMINI_API_KEY is present and not a placeholder."""
         key = os.getenv("GEMINI_API_KEY", "").strip()
         return bool(key and key != "MY_GEMINI_API_KEY")
+
+    @property
+    def mongodb_configured(self) -> bool:
+        """Returns True if MONGODB_URI is set and not a template placeholder."""
+        uri = (self.mongodb_uri or os.getenv("MONGODB_URI", "")).strip()
+        if not uri:
+            return False
+        lower = uri.lower()
+        return "<username>" not in lower and "<password>" not in lower and "<cluster>" not in lower
+
+    @property
+    def redacted_mongodb_uri(self) -> str:
+        """Returns MONGODB_URI with any credentials masked for safe logging."""
+        uri = (self.mongodb_uri or os.getenv("MONGODB_URI", "")).strip()
+        if not uri:
+            return ""
+        if "://" in uri and "@" in uri:
+            scheme, rest = uri.split("://", 1)
+            _, host_part = rest.split("@", 1)
+            return f"{scheme}://***:***@{host_part}"
+        return uri
 
     def ensure_directories(self) -> None:
         """Creates all required storage directories idempotently."""

@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -6,6 +7,13 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { GoogleGenAI } from '@google/genai';
 import express from 'express';
+import {
+  checkMongoHealth,
+  closeMongo,
+  connectMongo,
+  isMongoConfigured,
+  redactMongoUri,
+} from './backend/mongo.js';
 
 const execFileAsync = promisify(execFile);
 const __filename = fileURLToPath(import.meta.url);
@@ -319,12 +327,24 @@ async function startServer() {
 
   app.get('/api/system/status', async (_req, res) => {
     try {
-      const status = await queryPythonDatabaseStatus();
-      res.json(status);
+      const [status, mongoHealth] = await Promise.all([
+        queryPythonDatabaseStatus(),
+        checkMongoHealth(),
+      ]);
+      res.json({
+        ...status,
+        mongodb: mongoHealth,
+      });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unable to query Python SQLite backend';
+      const message = error instanceof Error ? error.message : 'Unable to query Python backend';
       res.status(500).json({ error: message });
     }
+  });
+
+  app.get('/api/system/mongodb/health', async (_req, res) => {
+    const health = await checkMongoHealth();
+    const statusCode = health.configured && !health.connected ? 503 : 200;
+    res.status(statusCode).json(health);
   });
 
   app.get('/api/auth/firebase-config', (_req, res) => {
@@ -2034,9 +2054,26 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  if (isMongoConfigured()) {
+    try {
+      await connectMongo();
+      console.log('MongoDB Atlas connected and indexes verified.');
+    } catch (err) {
+      const safeMsg = err instanceof Error ? redactMongoUri(err.message) : 'Unknown error';
+      console.warn(`MongoDB Atlas startup connection warning: ${safeMsg}`);
+    }
+  }
+
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`ETA-Forensics server listening on http://0.0.0.0:${PORT}`);
   });
+
+  const shutdown = async () => {
+    await closeMongo();
+    server.close(() => process.exit(0));
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }
 
 startServer().catch((err) => {

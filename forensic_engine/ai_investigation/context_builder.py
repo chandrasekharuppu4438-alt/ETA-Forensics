@@ -214,6 +214,27 @@ class InvestigationContextBuilder:
         focus_ids = {r.strip() for r in (focus_record_ids or []) if r and r.strip()}
         focus_names = {n.strip().lower() for n in (focus_filenames or []) if n and n.strip()}
 
+        if getattr(self.db_manager, "backend_type", "sqlite") == "mongodb":
+            bundle = self._build_context_from_mongo(
+                inv_id=inv_id,
+                req_set=req_set,
+                focus_ids=focus_ids,
+                focus_names=focus_names,
+                max_events=max_events,
+                max_timeline_events=max_timeline_events,
+            )
+            if include_rag and self.rag_pipeline is not None and query and query.strip():
+                self._load_phase10_rag(
+                    bundle=bundle,
+                    query=query.strip(),
+                    rag_categories=rag_categories,
+                    include_private_docs=include_private_docs,
+                    top_k=rag_top_k,
+                )
+            self._compute_module_completion(bundle)
+            self._build_context_items(bundle, req_set, focus_ids, focus_names)
+            return bundle
+
         conn = self._connect_readonly()
         try:
             inv_row = conn.execute(
@@ -267,6 +288,68 @@ class InvestigationContextBuilder:
 
         self._compute_module_completion(bundle)
         self._build_context_items(bundle, req_set, focus_ids, focus_names)
+        return bundle
+
+    def _build_context_from_mongo(
+        self,
+        inv_id: str,
+        req_set: Set[str],
+        focus_ids: Set[str],
+        focus_names: Set[str],
+        max_events: int,
+        max_timeline_events: int,
+    ) -> InvestigationContextBundle:
+        """Read-only, investigation-isolated context collection from MongoDB."""
+        db = self.db_manager.db
+        inv_doc = db["investigations"].find_one({"investigation_id": inv_id}, {"_id": 0})
+        if inv_doc is None:
+            raise InvestigationNotFoundError(f"Investigation '{inv_id}' not found.")
+
+        investigation = {
+            "investigation_id": str(inv_doc["investigation_id"]),
+            "case_title": str(inv_doc.get("case_title", "")),
+            "investigator_name": str(inv_doc.get("investigator_name", "")),
+            "case_description": str(inv_doc.get("case_description") or inv_doc.get("description") or ""),
+            "case_type": str(inv_doc.get("case_type") or ""),
+            "investigation_status": str(inv_doc.get("investigation_status") or inv_doc.get("status") or "open"),
+            "created_at": str(inv_doc.get("created_at", "")),
+            "updated_at": str(inv_doc.get("updated_at", "")),
+        }
+        bundle = InvestigationContextBundle(investigation_id=inv_id, investigation=investigation)
+
+        scope = {"investigation_id": inv_id}
+        bundle.evidence_inventory = list(
+            db["evidence_files"].find(scope, {"_id": 0, "stored_path": 0, "storage_path": 0}).sort("uploaded_at", -1)
+        )
+        bundle.verifications = list(
+            db["evidence_verifications"].find(scope, {"_id": 0}).sort("verified_at", -1)
+        )
+        bundle.extraction_runs = list(
+            db["extraction_runs"].find(scope, {"_id": 0}).sort("completed_at", -1)
+        )
+        bundle.total_events_count = db["forensic_events"].count_documents(scope)
+        if "events" in req_set or "investigation" in req_set:
+            bundle.events = list(
+                db["forensic_events"].find(scope, {"_id": 0}).sort("observed_timestamp_utc", 1).limit(max_events)
+            )
+        bundle.time_anchors = list(db["time_anchors"].find(scope, {"_id": 0}))
+        bundle.clock_offset_estimates = list(db["clock_offset_estimates"].find(scope, {"_id": 0}))
+        bundle.temporal_windows = list(db["temporal_windows"].find(scope, {"_id": 0}))
+        bundle.temporal_boundaries = list(db["temporal_boundaries"].find(scope, {"_id": 0}))
+        bundle.temporal_anomalies = list(db["temporal_anomalies"].find(scope, {"_id": 0}))
+        bundle.clock_model_segments = list(db["clock_model_segments"].find(scope, {"_id": 0}))
+        bundle.ntfs_findings = list(db["ntfs_detection_findings"].find(scope, {"_id": 0}))
+        bundle.ntfs_correlations = list(db["ntfs_record_correlations"].find(scope, {"_id": 0}))
+        bundle.ml_predictions = list(db["temporal_anomaly_predictions"].find(scope, {"_id": 0}))
+        bundle.ml_explanations = list(db["ml_anomaly_explanations"].find(scope, {"_id": 0}))
+        bundle.ml_correlations = list(db["ml_forensic_correlations"].find(scope, {"_id": 0}))
+        bundle.total_timeline_count = db["timeline_events_cache"].count_documents(scope)
+        bundle.timeline_events = list(
+            db["timeline_events_cache"]
+            .find(scope, {"_id": 0})
+            .sort("observed_timestamp_utc", 1)
+            .limit(max_timeline_events)
+        )
         return bundle
 
     # ------------------------------------------------------------------
